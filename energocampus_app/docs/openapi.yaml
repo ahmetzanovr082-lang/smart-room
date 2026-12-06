@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: EnergoCampus IIS Intelligent Module REST API
+  version: 1.2.0
+  description: >
+    Спецификация интерфейса взаимодействия клиентского веб-приложения, реляционной БД (14 таблиц в 3НФ)
+    и гибридного интеллектуального модуля (Rules + scikit-learn GradientBoostingRegressor) ИИС «ЭнергоКампус».
+servers:
+  - url: http://127.0.0.1:8000
+    description: Локальный сервер прототипа ИИС «ЭнергоКампус»
+paths:
+  /api/v1/health:
+    get:
+      summary: Проверка готовности сервиса и метрик активной модели ИИ
+      responses:
+        '200':
+          description: Статус сервиса и метрики модели v1.2-gbr
+  /api/v1/ai/evaluate:
+    post:
+      summary: Интеллектуальная оценка состояния кабинета, расчёт прогноза f_ML(X), экономии E и факторов XAI
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelemetryEvaluationRequest'
+      responses:
+        '200':
+          description: Результат интеллектуального анализа
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvaluationResponseEnvelope'
+        '400':
+          description: Некорректный синтаксис JSON
+        '404':
+          description: Кабинет room_id не найден в реестре корпуса А
+        '422':
+          description: Нарушение физических границ входных параметров (VALIDATION_BOUNDS)
+  /api/v1/telemetry:
+    post:
+      summary: Приём пакета телеметрии с дедупликацией, запуском ИИ-модуля и транзакционной записью в 14 таблиц БД
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TelemetryEvaluationRequest'
+      responses:
+        '200':
+          description: Оценка сохранена в БД, возвращено обновлённое состояние
+        '409':
+          description: Дублирующийся пакет телеметрии (sequence <= last_seq)
+        '422':
+          description: Ошибка валидации физических границ
+  /api/v1/recommendations/action:
+    post:
+      summary: Подтверждение, принятие в работу или отклонение рекомендации дежурным лаборантом
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recommendation_id, status]
+              properties:
+                recommendation_id:
+                  type: integer
+                  example: 1
+                status:
+                  type: string
+                  enum: [accepted, completed, rejected]
+                operator_comment:
+                  type: string
+                  maxLength: 250
+      responses:
+        '200':
+          description: Статус рекомендации обновлён, зафиксировано время processed_at
+        '422':
+          description: Отсутствует причина при отклонении рекомендации (status='rejected')
+  /api/v1/ai/adapt:
+    post:
+      summary: Контролируемая адаптация модели Model_{t+1} = Update(Model_t, Data_new)
+      security:
+        - RoleTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedback_samples]
+              properties:
+                feedback_samples:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      total_pcs: {type: integer, example: 12}
+                      is_occupied: {type: boolean, example: false}
+                      hour: {type: integer, example: 14}
+                      day_of_week: {type: integer, example: 3}
+                      temp_c: {type: number, example: 23.1}
+                      open_windows: {type: integer, example: 0}
+                      verified_baseline_kw: {type: number, example: 0.02}
+      responses:
+        '200':
+          description: Отчёт об адаптации и проверке условия невозрастания ошибки MAE
+        '403':
+          description: Недостаточно прав (требуется роль Системного администратора)
+components:
+  securitySchemes:
+    RoleTokenAuth:
+      type: apiKey
+      in: header
+      name: X-Role-Token
+  schemas:
+    TelemetryEvaluationRequest:
+      type: object
+      required: [room_id]
+      properties:
+        room_id:
+          type: string
+          enum: ["201", "202", "204", "301", "302", "305"]
+          example: "204"
+        online:
+          type: boolean
+          default: true
+        occupied:
+          type: boolean
+          default: false
+        computers_on:
+          type: integer
+          minimum: 0
+          maximum: 60
+          example: 4
+        total_pcs:
+          type: integer
+          minimum: 1
+          maximum: 60
+          example: 12
+        light_on:
+          type: boolean
+          default: false
+          example: true
+        windows_open:
+          type: integer
+          minimum: 0
+          maximum: 10
+          example: 0
+        door_open:
+          type: boolean
+          default: false
+          example: true
+        temp_c:
+          type: number
+          minimum: -10.0
+          maximum: 55.0
+          example: 23.1
+        boot_id:
+          type: string
+          maxLength: 32
+          example: "esp32-boot-01"
+        sequence:
+          type: integer
+          minimum: 0
+          example: 105
+    EvaluationResponseEnvelope:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "ok"
+        evaluation:
+          type: object
+          properties:
+            room_id: {type: string, example: "204"}
+            online: {type: boolean, example: true}
+            occupied: {type: boolean, example: false}
+            state_class:
+              type: string
+              enum: [S1_OCCUPIED, S2_IDLE, S3_EXCESS, S0_OFFLINE]
+            severity:
+              type: string
+              enum: [normal, warning, neutral]
+            current_power_kw: {type: number, nullable: true, example: 0.72}
+            baseline_forecast_kw: {type: number, nullable: true, example: 0.0}
+            saving_potential_kwh_1h: {type: number, example: 0.72}
+            saving_kwh_4h: {type: number, example: 2.88}
+            saving_potential_kzt_4h: {type: number, example: 93.6}
+            confidence_score: {type: number, example: 0.92}
+            alpha_ml_used: {type: integer, enum: [0, 1], example: 0}
+            model_version: {type: string, example: "v1.2-gbr"}
+            is_synthetic: {type: boolean, example: true}
+            anomalies:
+              type: array
+              items:
+                type: object
+            explanation:
+              type: object
+              properties:
+                title: {type: string}
+                factors: {type: array, items: {type: string}}
+                xai_factors: {type: array, items: {type: object}}
+                action: {type: string}
+                formula_trace: {type: string}

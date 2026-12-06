@@ -1,0 +1,33 @@
+<mxfile host="app.diagrams.net" modified="2026-11-29T20:30:00.000Z" agent="EnergoCampus-M5" version="24.0.0" type="device">
+  <diagram id="fig4_1_impl" name="Этапы внедрения ИИС ЭнергоКампус">
+    <mxGraphModel dx="1200" dy="760" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="st1" value="Этап 1 (Недели 1–2)&#xa;Подготовка инфраструктуры и НСИ&#xa;• Развёртывание PostgreSQL 16 и Python API&#xa;• Загрузка реестра 6 аудиторий (72 ПК) и расписания" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d8f3dc;strokeColor=#1b4332;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="40" width="330" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="st2" value="Этап 2 (Недели 3–4)&#xa;Монтаж и калибровка узлов ESP32&#xa;• Датчики тока SCT-013, температуры DS18B20, герконы&#xa;• Сверка замеров мощности с эталонным ваттметром" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dbeafe;strokeColor=#1e40af;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="410" y="40" width="340" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="st3" value="Этап 3 (Недели 5–6)&#xa;Пилотный контур в каб. № 204 (12 ПК)&#xa;• Сбор реального ряда ≥ 14 суток (336 ч)&#xa;• Дообучение GBR через POST /api/v1/ai/adapt" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef3c7;strokeColor=#b45309;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="800" y="40" width="330" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="st4" value="Этап 4 (Недели 7–9)&#xa;Тестовая эксплуатация на 6 классах&#xa;• Инструктаж лаборантов и энергетика&#xa;• Проверка критериев приёмки (MAE, ложные тревоги ≤ 5%)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ede9fe;strokeColor=#5b21b6;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="800" y="200" width="330" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="st5" value="Этап 5 (Неделя 10)&#xa;Перевод в постоянный рабочий режим&#xa;• Утверждение регламента обхода и уставок тарифа&#xa;• Ролевая эксплуатация (laborant, energomanager, sys_admin)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fce7f3;strokeColor=#9d174d;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="410" y="200" width="340" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="st6" value="Этап 6 (Недели 11–16+)&#xa;Масштабирование на учебные корпуса вуза&#xa;• Тиражирование на 30+ классов и интеграция с АСУ расписания&#xa;• Мониторинг дрейфа модели и верификация экономии по IPMVP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d8f3dc;strokeColor=#1b4332;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="30" y="200" width="330" height="95" as="geometry"/>
+        </mxCell>
+        <mxCell id="e12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#1b4332;" edge="1" parent="1" source="st1" target="st2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e23" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#1e40af;" edge="1" parent="1" source="st2" target="st3"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e34" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#b45309;" edge="1" parent="1" source="st3" target="st4"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e45" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#5b21b6;" edge="1" parent="1" source="st4" target="st5"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e56" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeWidth=2;strokeColor=#9d174d;" edge="1" parent="1" source="st5" target="st6"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,25 @@
+<mxfile host="app.diagrams.net" modified="2026-11-16T17:00:00.000Z" agent="EnergoCampus-Generator" version="24.0.0" type="device">
+  <diagram id="fig3_2_seq" name="UML Sequence API Contract">
+    <mxGraphModel dx="1200" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="p1" value="Дежурный лаборант /&#xa;Веб-интерфейс (app.js)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d8f3dc;strokeColor=#1b4332;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="170" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2" value="REST API Сервер&#xa;(backend/server.py)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#cfe2ff;strokeColor=#084298;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="260" y="30" width="170" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="p3" value="Валидатор и RBAC&#xa;(backend/validators.py)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff3cd;strokeColor=#b45309;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="480" y="30" width="170" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="p4" value="ИИ-модуль EnergoAIEngine&#xa;(backend/ai_engine.py)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e2d9f3;strokeColor=#432874;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="700" y="30" width="180" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="p5" value="СУБД (14 таблиц 3НФ)&#xa;(backend/db_manager.py)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8d7da;strokeColor=#842029;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="920" y="30" width="170" height="50" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

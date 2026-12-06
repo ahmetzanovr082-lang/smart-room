@@ -1,0 +1,334 @@
+{
+  "object_parameters": {
+    "rooms_count": 6,
+    "total_pcs": 72,
+    "pc_watts": 150.0,
+    "light_watts": 120.0,
+    "installed_power_kw": 11.52,
+    "conditional_tariff_kzt_kwh": 32.5,
+    "regional_budget_tariff_kzt_kwh": 38.9,
+    "study_days_per_year": 250,
+    "capex_6_rooms_kzt": 105000.0,
+    "opex_6_rooms_kzt_yr": 9000.0
+  },
+  "scenarios_6_rooms": [
+    {
+      "code": "conservative",
+      "name_ru": "Консервативный",
+      "idle_pc_share": 0.2,
+      "avg_idle_pcs": 14.4,
+      "idle_light_share": 0.35,
+      "avg_idle_lights": 2.1,
+      "idle_hours_per_day": 2.0,
+      "execution_rate": 0.75,
+      "p_excess_kw": 2.412,
+      "baseline_loss_kwh_yr": 1206.0,
+      "saving_kwh_yr": 904.5,
+      "gross_saving_kzt_yr": 29396.25,
+      "opex_kzt_yr": 9000.0,
+      "net_effect_kzt_yr": 20396.25,
+      "capex_kzt": 105000.0,
+      "payback_years": 5.15,
+      "payback_months": 61.8,
+      "efficiency_coeff": 0.19
+    },
+    {
+      "code": "base",
+      "name_ru": "Базовый",
+      "idle_pc_share": 0.3,
+      "avg_idle_pcs": 21.6,
+      "idle_light_share": 0.5,
+      "avg_idle_lights": 3.0,
+      "idle_hours_per_day": 3.0,
+      "execution_rate": 0.85,
+      "p_excess_kw": 3.6,
+      "baseline_loss_kwh_yr": 2700.0,
+      "saving_kwh_yr": 2295.0,
+      "gross_saving_kzt_yr": 74587.5,
+      "opex_kzt_yr": 9000.0,
+      "net_effect_kzt_yr": 65587.5,
+      "capex_kzt": 105000.0,
+      "payback_years": 1.6,
+      "payback_months": 19.2,
+      "efficiency_coeff": 0.62
+    },
+    {
+      "code": "optimistic",
+      "name_ru": "Оптимистичный",
+      "idle_pc_share": 0.4,
+      "avg_idle_pcs": 28.8,
+      "idle_light_share": 0.65,
+      "avg_idle_lights": 3.9,
+      "idle_hours_per_day": 4.0,
+      "execution_rate": 0.92,
+      "p_excess_kw": 4.788,
+      "baseline_loss_kwh_yr": 4788.0,
+      "saving_kwh_yr": 4404.96,
+      "gross_saving_kzt_yr": 143161.2,
+      "opex_kzt_yr": 9000.0,
+      "net_effect_kzt_yr": 134161.2,
+      "capex_kzt": 105000.0,
+      "payback_years": 0.78,
+      "payback_months": 9.4,
+      "efficiency_coeff": 1.28
+    }
+  ],
+  "base_at_regional_budget_tariff_38_90": {
+    "code": "base",
+    "name_ru": "Базовый",
+    "idle_pc_share": 0.3,
+    "avg_idle_pcs": 21.6,
+    "idle_light_share": 0.5,
+    "avg_idle_lights": 3.0,
+    "idle_hours_per_day": 3.0,
+    "execution_rate": 0.85,
+    "p_excess_kw": 3.6,
+    "baseline_loss_kwh_yr": 2700.0,
+    "saving_kwh_yr": 2295.0,
+    "gross_saving_kzt_yr": 89275.5,
+    "opex_kzt_yr": 9000.0,
+    "net_effect_kzt_yr": 80275.5,
+    "capex_kzt": 105000.0,
+    "payback_years": 1.31,
+    "payback_months": 15.7,
+    "efficiency_coeff": 0.76
+  },
+  "scaling_30_rooms_base": {
+    "code": "base",
+    "name_ru": "Базовый",
+    "idle_pc_share": 0.3,
+    "avg_idle_pcs": 108.0,
+    "idle_light_share": 0.5,
+    "avg_idle_lights": 15.0,
+    "idle_hours_per_day": 3.0,
+    "execution_rate": 0.85,
+    "p_excess_kw": 18.0,
+    "baseline_loss_kwh_yr": 13500.0,
+    "saving_kwh_yr": 11475.0,
+    "gross_saving_kzt_yr": 372937.5,
+    "opex_kzt_yr": 45000.0,
+    "net_effect_kzt_yr": 327937.5,
+    "capex_kzt": 500000.0,
+    "payback_years": 1.52,
+    "payback_months": 18.3,
+    "efficiency_coeff": 0.66
+  },
+  "sensitivity_matrix_hours_x_tariff": [
+    {
+      "idle_hours_per_day": 2.0,
+      "by_tariff": {
+        "25.0": {
+          "saving_kwh_yr": 1530.0,
+          "net_effect_kzt_yr": 29250.0,
+          "payback_years": 3.59
+        },
+        "32.5": {
+          "saving_kwh_yr": 1530.0,
+          "net_effect_kzt_yr": 40725.0,
+          "payback_years": 2.58
+        },
+        "38.9": {
+          "saving_kwh_yr": 1530.0,
+          "net_effect_kzt_yr": 50517.0,
+          "payback_years": 2.08
+        },
+        "45.0": {
+          "saving_kwh_yr": 1530.0,
+          "net_effect_kzt_yr": 59850.0,
+          "payback_years": 1.75
+        }
+      }
+    },
+    {
+      "idle_hours_per_day": 3.0,
+      "by_tariff": {
+        "25.0": {
+          "saving_kwh_yr": 2295.0,
+          "net_effect_kzt_yr": 48375.0,
+          "payback_years": 2.17
+        },
+        "32.5": {
+          "saving_kwh_yr": 2295.0,
+          "net_effect_kzt_yr": 65587.5,
+          "payback_years": 1.6
+        },
+        "38.9": {
+          "saving_kwh_yr": 2295.0,
+          "net_effect_kzt_yr": 80275.5,
+          "payback_years": 1.31
+        },
+        "45.0": {
+          "saving_kwh_yr": 2295.0,
+          "net_effect_kzt_yr": 94275.0,
+          "payback_years": 1.11
+        }
+      }
+    },
+    {
+      "idle_hours_per_day": 4.0,
+      "by_tariff": {
+        "25.0": {
+          "saving_kwh_yr": 3060.0,
+          "net_effect_kzt_yr": 67500.0,
+          "payback_years": 1.56
+        },
+        "32.5": {
+          "saving_kwh_yr": 3060.0,
+          "net_effect_kzt_yr": 90450.0,
+          "payback_years": 1.16
+        },
+        "38.9": {
+          "saving_kwh_yr": 3060.0,
+          "net_effect_kzt_yr": 110034.0,
+          "payback_years": 0.95
+        },
+        "45.0": {
+          "saving_kwh_yr": 3060.0,
+          "net_effect_kzt_yr": 128700.0,
+          "payback_years": 0.82
+        }
+      }
+    }
+  ],
+  "tornado_sensitivity": [
+    {
+      "short_label": "Длительность простоя (2,0–4,0 ч/сут)",
+      "low_net_kzt": 40725.0,
+      "high_net_kzt": 90450.0,
+      "low_payback_yr": 2.58,
+      "high_payback_yr": 1.16,
+      "swing_kzt": 49725.0
+    },
+    {
+      "short_label": "Доля холостых ПК (0,20–0,40)",
+      "low_net_kzt": 43211.25,
+      "high_net_kzt": 87963.75,
+      "low_payback_yr": 2.43,
+      "high_payback_yr": 1.19,
+      "swing_kzt": 44752.5
+    },
+    {
+      "short_label": "Тариф (25,0–42,0 тг/(кВт·ч))",
+      "low_net_kzt": 48375.0,
+      "high_net_kzt": 87390.0,
+      "low_payback_yr": 2.17,
+      "high_payback_yr": 1.2,
+      "swing_kzt": 39015.0
+    },
+    {
+      "short_label": "Полнота отработки (0,70–0,95)",
+      "low_net_kzt": 52425.0,
+      "high_net_kzt": 74362.5,
+      "low_payback_yr": 2.0,
+      "high_payback_yr": 1.41,
+      "swing_kzt": 21937.5
+    },
+    {
+      "short_label": "Учебные дни в году (210–280 сут)",
+      "low_net_kzt": 53653.5,
+      "high_net_kzt": 74538.0,
+      "low_payback_yr": 1.96,
+      "high_payback_yr": 1.41,
+      "swing_kzt": 20884.5
+    },
+    {
+      "short_label": "Годовые затраты (6–12 тыс. тг)",
+      "low_net_kzt": 62587.5,
+      "high_net_kzt": 68587.5,
+      "low_payback_yr": 1.68,
+      "high_payback_yr": 1.53,
+      "swing_kzt": 6000.0
+    }
+  ],
+  "live_e2e_trace_room_204": {
+    "http_telemetry_code": 200,
+    "telemetry_input": {
+      "room_id": "204",
+      "online": true,
+      "occupied": false,
+      "computers_on": 5,
+      "total_pcs": 12,
+      "light_on": true,
+      "windows_open": 0,
+      "door_open": true,
+      "temp_c": 23.4,
+      "event_note": "Контрольный замер после окончания 3-й пары"
+    },
+    "ai_evaluation": {
+      "state_class": "S3_EXCESS",
+      "current_power_kw": 0.87,
+      "baseline_forecast_kw": 0.0,
+      "saving_potential_kwh_1h": 0.87,
+      "saving_kwh_4h": 3.48,
+      "saving_potential_kzt_4h": 113.1,
+      "confidence_score": 0.92,
+      "model_version": "v1.2-gbr",
+      "action": "Выключить 5 ПК и освещение в свободном каб. 204",
+      "formula_trace": "E = (1 - 0) * (5*150 + 1*120)/1000 = 0.87 кВт·ч/ч; ΔW(4ч) = 3.48 кВт·ч; ΔC(4ч) = 113.10 тг (при тарифе 32.50 тг/кВт·ч)",
+      "xai_factors": [
+        {
+          "factor": "5 ПК (150 Вт)",
+          "value": "5 шт.",
+          "impact_kw": 0.75,
+          "share_pct": 86.2
+        },
+        {
+          "factor": "Освещение (120 Вт)",
+          "value": "включено",
+          "impact_kw": 0.12,
+          "share_pct": 13.8
+        }
+      ]
+    },
+    "recommendation_id": 4,
+    "recommendation_final": {
+      "recommendation_id": 4,
+      "anomaly_id": 5,
+      "room_id": "204",
+      "assigned_user_id": 1,
+      "action_text": "Выключить 5 ПК и освещение в свободном каб. 204",
+      "expected_saving_kwh": 3.48,
+      "expected_saving_kzt": 113.1,
+      "status": "completed",
+      "created_at": "2026-11-29T17:45:54.939014+00:00",
+      "processed_at": "2026-11-29T17:45:54.960547+00:00",
+      "operator_comment": "5 ПК и освещение в каб. 204 отключены, дверь закрыта"
+    },
+    "room_204_after_completion": {
+      "state_class": "S2_IDLE",
+      "pcs": 0,
+      "light": false,
+      "power_kw": 0.0,
+      "saving_kwh_1h": 0.0
+    },
+    "audit_log_head": [
+      {
+        "id": 8,
+        "at": 1795974354960,
+        "room": "204",
+        "text": "Рекомендация #4 переведена в статус 'completed' (5 ПК и освещение в каб. 204 отключены, дверь закрыта)",
+        "type": "info"
+      },
+      {
+        "id": 7,
+        "at": 1795974354951,
+        "room": "204",
+        "text": "Рекомендация #4 переведена в статус 'accepted' (Принято дежурным лаборантом)",
+        "type": "info"
+      },
+      {
+        "id": 6,
+        "at": 1795974354939,
+        "room": "204",
+        "text": "Контрольный замер после окончания 3-й пары",
+        "type": "info"
+      }
+    ]
+  },
+  "generated_files": [
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_4_1_implementation_stages.drawio",
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_4_1_implementation_stages.png",
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_4_2_scenarios_payback.png",
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_4_3_tornado_sensitivity.png"
+  ]
+}

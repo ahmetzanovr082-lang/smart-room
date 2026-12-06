@@ -1,0 +1,46 @@
+<mxfile host="app.diagrams.net" modified="2026-11-16T17:00:00.000Z" agent="EnergoCampus-Generator" version="24.0.0" type="device">
+  <diagram id="fig3_1_algo" name="Алгоритм ИИ-модуля evaluate_room">
+    <mxGraphModel dx="1200" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="n1" value="Начало: приём JSON-пакета телеметрии и уставок&#xa;(room_id, x1..x7, pc_watts, light_watts, tariff_kzt_kwh)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=50;fillColor=#d8f3dc;strokeColor=#1b4332;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="220" y="20" width="440" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="n2" value="Валидация контракта validate_telemetry_payload()&#xa;(проверка типов, границ VALIDATION_BOUNDS, 0 ≤ computers_on ≤ total_pcs)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8f9fa;strokeColor=#343a40;" vertex="1" parent="1">
+          <mxGeometry x="210" y="95" width="460" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="n3" value="Шлюз GW-1:&#xa;Связь с контроллером&#xa;x7 (online == True)?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff3cd;strokeColor=#b45309;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="315" y="170" width="250" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="n4" value="Режим S0_OFFLINE (требование NFR-2):&#xa;current_power_kw = NULL; E = 0,00 кВт·ч/ч;&#xa;confidence = 0,0; блокировка ложной экономии" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8d7da;strokeColor=#842029;" vertex="1" parent="1">
+          <mxGeometry x="20" y="185" width="260" height="65" as="geometry"/>
+        </mxCell>
+        <mxCell id="n5" value="Расчёт фактической мощности P_расч = (n_ПК·P_ПК + I_свет·P_свет)/1000&#xa;и извлечение 9 признаков X = _extract_feature_vector(x1..x7, hour, day)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e9ecef;strokeColor=#1b4332;" vertex="1" parent="1">
+          <mxGeometry x="200" y="290" width="480" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="n6" value="Регрессионный прогноз базового профиля нагрузки:&#xa;f_ML(X) = max(0; GBR.predict(X)) при I_зан = 1, иначе 0,00 кВт" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d8f3dc;strokeColor=#1b4332;" vertex="1" parent="1">
+          <mxGeometry x="210" y="370" width="460" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="n7" value="Шлюз GW-2:&#xa;confidence ≥ 0,75&#xa;и I_зан == 1?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff3cd;strokeColor=#b45309;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="320" y="445" width="240" height="85" as="geometry"/>
+        </mxCell>
+        <mxCell id="n8" value="α_ML = 1: расчёт избытка&#xa;ΔP_ML = max(0; P_расч − f_ML(X))" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e2e3e5;strokeColor=#495057;" vertex="1" parent="1">
+          <mxGeometry x="600" y="460" width="250" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="n9" value="α_ML = 0: чистое правило расписания&#xa;E_правило = (1 − I_зан) · P_расч" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e2e3e5;strokeColor=#495057;" vertex="1" parent="1">
+          <mxGeometry x="35" y="460" width="250" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="n10" value="Гибридная оценка потенциала экономии по формуле (1.1):&#xa;E(1ч) = (1 − I_зан)·P_расч + α_ML·ΔP_ML;  ΔW(4ч) = 4·E;  ΔC(4ч) = ΔW(4ч)·C_тар" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#cfe2ff;strokeColor=#084298;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="180" y="555" width="520" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="n11" value="Шлюз GW-3: детекция нештатных ситуаций (energy, climate, window)&#xa;и декомпозиция вкладов факторов XAI (impact_kw, share_pct, formula_trace)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff3cd;strokeColor=#b45309;" vertex="1" parent="1">
+          <mxGeometry x="190" y="635" width="500" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="n12" value="Присвоение класса состояния S ∈ {S1_OCCUPIED, S2_IDLE, S3_EXCESS, S0_OFFLINE},&#xa;запись в БД (ai_evaluation_runs, detected_anomalies, saving_recommendations) и возврат JSON" style="rounded=1;whiteSpace=wrap;html=1;arcSize=40;fillColor=#d8f3dc;strokeColor=#1b4332;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="180" y="715" width="520" height="60" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

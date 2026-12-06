@@ -1,0 +1,333 @@
+{
+  "generated_at": "2026-11-16T17:36:24.610785+00:00",
+  "random_seed": 42,
+  "dataset": {
+    "is_synthetic": true,
+    "n_days": 14,
+    "rooms_count": 6,
+    "total_samples": 2016,
+    "train_samples": 1440,
+    "test_samples": 576,
+    "active_test_samples_ge_010kw": 82
+  },
+  "models_comparison": {
+    "rule_based_schedule": {
+      "MAE_kw": 0.1108,
+      "RMSE_kw": 0.2833,
+      "MAPE_active_pct": 25.36,
+      "R2_score": 0.6822,
+      "inference_batch_ms": 0.142
+    },
+    "weighted_scoring": {
+      "MAE_kw": 0.0492,
+      "RMSE_kw": 0.1203,
+      "MAPE_active_pct": 16.78,
+      "R2_score": 0.9426,
+      "inference_batch_ms": 0.792
+    },
+    "ridge_baseline": {
+      "MAE_kw": 0.0615,
+      "RMSE_kw": 0.1329,
+      "MAPE_active_pct": 22.42,
+      "R2_score": 0.93,
+      "inference_batch_ms": 0.318
+    },
+    "hybrid_gbr_v1_2": {
+      "MAE_kw": 0.0413,
+      "RMSE_kw": 0.103,
+      "MAPE_active_pct": 17.36,
+      "R2_score": 0.958,
+      "inference_batch_ms": 0.826
+    }
+  },
+  "residuals_stats": {
+    "gbr": {
+      "mean_kw": -0.0053,
+      "std_kw": 0.1028,
+      "median_abs_kw": 0.0115,
+      "p95_abs_kw": 0.2541,
+      "max_abs_kw": 0.7276
+    },
+    "ridge": {
+      "mean_kw": -0.0148,
+      "std_kw": 0.1321,
+      "median_abs_kw": 0.0175,
+      "p95_abs_kw": 0.3157,
+      "max_abs_kw": 0.842
+    }
+  },
+  "feature_importances": {
+    "total_pcs": 0.022,
+    "is_occupied": 0.9536,
+    "is_weekend": 0.0,
+    "sin_hour": 0.0038,
+    "cos_hour": 0.0011,
+    "temp_c": 0.0067,
+    "temp_deviation": 0.0,
+    "open_windows": 0.0,
+    "nominal_max_kw": 0.0127
+  },
+  "sample_evaluations": {
+    "room_204_idle_excess": {
+      "room_id": "204",
+      "online": true,
+      "occupied": false,
+      "state_class": "S3_EXCESS",
+      "severity": "warning",
+      "current_power_kw": 0.72,
+      "baseline_forecast_kw": 0.0,
+      "saving_potential_kwh_1h": 0.72,
+      "saving_kwh_4h": 2.88,
+      "saving_potential_kzt_4h": 93.6,
+      "confidence_score": 0.92,
+      "alpha_ml_used": 0,
+      "model_version": "v1.2-gbr",
+      "is_synthetic": true,
+      "anomalies": [
+        {
+          "anomaly_type": "energy",
+          "severity": "warning",
+          "title": "Техника в свободном кабинете",
+          "explanation_text": "4 ПК · свет включён (потери 0.72 кВт·ч/ч)",
+          "xai_factors": [
+            {
+              "factor": "4 ПК (150 Вт)",
+              "value": "4 шт.",
+              "impact_kw": 0.6,
+              "share_pct": 83.3
+            },
+            {
+              "factor": "Освещение (120 Вт)",
+              "value": "включено",
+              "impact_kw": 0.12,
+              "share_pct": 16.7
+            }
+          ]
+        }
+      ],
+      "explanation": {
+        "title": "Техника в свободном кабинете",
+        "factors": [
+          "4 ПК (0.60 кВт)",
+          "свет включён (0.12 кВт)"
+        ],
+        "xai_factors": [
+          {
+            "factor": "4 ПК (150 Вт)",
+            "value": "4 шт.",
+            "impact_kw": 0.6,
+            "share_pct": 83.3
+          },
+          {
+            "factor": "Освещение (120 Вт)",
+            "value": "включено",
+            "impact_kw": 0.12,
+            "share_pct": 16.7
+          }
+        ],
+        "action": "Выключить 4 ПК и освещение в свободном каб. 204",
+        "formula_trace": "E = (1 - 0) * (4*150 + 1*120)/1000 = 0.72 кВт·ч/ч; ΔW(4ч) = 2.88 кВт·ч; ΔC(4ч) = 93.60 тг (при тарифе 32.50 тг/кВт·ч)"
+      }
+    },
+    "room_201_occupied_normal": {
+      "room_id": "201",
+      "online": true,
+      "occupied": true,
+      "state_class": "S1_OCCUPIED",
+      "severity": "normal",
+      "current_power_kw": 1.17,
+      "baseline_forecast_kw": 1.41,
+      "saving_potential_kwh_1h": 0.0,
+      "saving_kwh_4h": 0.0,
+      "saving_potential_kzt_4h": 0.0,
+      "confidence_score": 0.92,
+      "alpha_ml_used": 1,
+      "model_version": "v1.2-gbr",
+      "is_synthetic": true,
+      "anomalies": [],
+      "explanation": {
+        "title": "Штатный режим учебного занятия",
+        "factors": [
+          "Идёт занятие (I_зан = 1), активны 7 из 12 ПК"
+        ],
+        "xai_factors": [],
+        "action": "Действий лаборанта не требуется (штатная нагрузка)",
+        "formula_trace": "E = (1 - 1) * (7*150 + 1*120)/1000 = 0.00 кВт·ч/ч; ΔW(4ч) = 0.00 кВт·ч; ΔC(4ч) = 0.00 тг (при тарифе 32.50 тг/кВт·ч)"
+      }
+    },
+    "room_201_occupied_ml_excess": {
+      "room_id": "201",
+      "online": true,
+      "occupied": true,
+      "state_class": "S3_EXCESS",
+      "severity": "warning",
+      "current_power_kw": 1.92,
+      "baseline_forecast_kw": 1.41,
+      "saving_potential_kwh_1h": 0.51,
+      "saving_kwh_4h": 2.04,
+      "saving_potential_kzt_4h": 66.3,
+      "confidence_score": 0.92,
+      "alpha_ml_used": 1,
+      "model_version": "v1.2-gbr",
+      "is_synthetic": true,
+      "anomalies": [
+        {
+          "anomaly_type": "energy",
+          "severity": "warning",
+          "title": "Превышение базового профиля нагрузки ИИ",
+          "explanation_text": "Нагрузка 1.92 кВт превышает прогноз f_ML(X) = 1.41 кВт на 0.51 кВт",
+          "xai_factors": [
+            {
+              "factor": "Прогноз базовой нормы ИИ f_ML(X)",
+              "value": "1.41 кВт",
+              "impact_kw": 1.41,
+              "share_pct": 73.4
+            },
+            {
+              "factor": "Сверхнормативная нагрузка ΔP_ML",
+              "value": "+0.51 кВт",
+              "impact_kw": 0.51,
+              "share_pct": 26.6
+            }
+          ]
+        }
+      ],
+      "explanation": {
+        "title": "Превышение базового профиля нагрузки ИИ",
+        "factors": [
+          "факт 1.92 кВт > прогноза нормы f_ML(X) = 1.41 кВт (избыток +0.51 кВт)"
+        ],
+        "xai_factors": [
+          {
+            "factor": "Прогноз базовой нормы ИИ f_ML(X)",
+            "value": "1.41 кВт",
+            "impact_kw": 1.41,
+            "share_pct": 73.4
+          },
+          {
+            "factor": "Сверхнормативная нагрузка ΔP_ML",
+            "value": "+0.51 кВт",
+            "impact_kw": 0.51,
+            "share_pct": 26.6
+          }
+        ],
+        "action": "Отключить незадействованные в занятии ПК в каб. 201 (избыток 0.51 кВт сверх нормы ИИ)",
+        "formula_trace": "E = (1 - 1) * (12*150 + 1*120)/1000 + 1 * max(0; 1.92 - 1.41) = 0.51 кВт·ч/ч; ΔW(4ч) = 2.04 кВт·ч; ΔC(4ч) = 66.30 тг (при тарифе 32.50 тг/кВт·ч)"
+      }
+    },
+    "room_302_climate_window": {
+      "room_id": "302",
+      "online": true,
+      "occupied": false,
+      "state_class": "S3_EXCESS",
+      "severity": "warning",
+      "current_power_kw": 0.3,
+      "baseline_forecast_kw": 0.0,
+      "saving_potential_kwh_1h": 0.3,
+      "saving_kwh_4h": 1.2,
+      "saving_potential_kzt_4h": 39.0,
+      "confidence_score": 0.92,
+      "alpha_ml_used": 0,
+      "model_version": "v1.2-gbr",
+      "is_synthetic": true,
+      "anomalies": [
+        {
+          "anomaly_type": "energy",
+          "severity": "warning",
+          "title": "Техника в свободном кабинете",
+          "explanation_text": "2 ПК · свет выключен (потери 0.30 кВт·ч/ч)",
+          "xai_factors": [
+            {
+              "factor": "2 ПК (150 Вт)",
+              "value": "2 шт.",
+              "impact_kw": 0.3,
+              "share_pct": 100.0
+            }
+          ]
+        },
+        {
+          "anomaly_type": "climate",
+          "severity": "warning",
+          "title": "Температура ниже нормы",
+          "explanation_text": "17.8 °C (норма 18.0–26.0 °C) · окно открыто",
+          "xai_factors": [
+            {
+              "factor": "Температура воздуха x5",
+              "value": "17.8 °C",
+              "impact_kw": 0.0,
+              "share_pct": 70.0
+            },
+            {
+              "factor": "Оконные створки x6",
+              "value": "открыто (1)",
+              "impact_kw": 0.0,
+              "share_pct": 30.0
+            }
+          ]
+        }
+      ],
+      "explanation": {
+        "title": "Техника в свободном кабинете",
+        "factors": [
+          "2 ПК (0.30 кВт)",
+          "свет выключен",
+          "17.8 °C (норма 18.0–26.0 °C) · окно открыто"
+        ],
+        "xai_factors": [
+          {
+            "factor": "2 ПК (150 Вт)",
+            "value": "2 шт.",
+            "impact_kw": 0.3,
+            "share_pct": 100.0
+          }
+        ],
+        "action": "Выключить 2 ПК в свободном каб. 302; Закрыть окно и проверить отопление в каб. 302",
+        "formula_trace": "E = (1 - 0) * (2*150 + 0*120)/1000 = 0.30 кВт·ч/ч; ΔW(4ч) = 1.20 кВт·ч; ΔC(4ч) = 39.00 тг (при тарифе 32.50 тг/кВт·ч)"
+      }
+    },
+    "room_305_offline": {
+      "room_id": "305",
+      "online": false,
+      "state_class": "S0_OFFLINE",
+      "severity": "neutral",
+      "current_power_kw": null,
+      "baseline_forecast_kw": null,
+      "saving_potential_kwh_1h": 0.0,
+      "saving_kwh_4h": 0.0,
+      "saving_potential_kzt_4h": 0.0,
+      "confidence_score": 0.0,
+      "alpha_ml_used": 0,
+      "model_version": "v1.2-gbr",
+      "is_synthetic": true,
+      "anomalies": [
+        {
+          "anomaly_type": "offline",
+          "severity": "neutral",
+          "title": "Нет связи с контроллером",
+          "explanation_text": "Состояние устройств неизвестно. Расчёт экономии заблокирован (NFR-2).",
+          "xai_factors": [
+            {
+              "factor": "Связь x7 (is_online)",
+              "value": "false",
+              "impact_kw": 0.0,
+              "share_pct": 100.0
+            }
+          ]
+        }
+      ],
+      "explanation": {
+        "title": "Нет связи с контроллером",
+        "factors": [
+          "Связь с узлом ESP32 отсутствует (is_online = false)"
+        ],
+        "action": "Проверить питание контроллера и сетевое подключение в каб. 305",
+        "formula_trace": "x7 = 0 -> S = S0_OFFLINE, E = 0.00 кВт·ч/ч (блокировка ложной экономии)"
+      }
+    }
+  },
+  "figures": [
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_3_3_forecast_vs_actual.png",
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_3_4_error_distribution.png",
+    "C:\\Users\\ahmet\\Downloads\\energocampus_app\\docs\\figures\\fig_3_5_feature_importance.png"
+  ]
+}

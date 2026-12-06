@@ -1,0 +1,7 @@
+# Зависимости серверного модуля, ИИ-ядра и Telegram-бота ИИС «ЭнергоКампус» (Python 3.11+)
+numpy>=1.26.0
+scikit-learn>=1.4.0
+aiogram>=3.10.0
+aiohttp>=3.9.0
+google-genai>=2.30.1
+python-dotenv>=1.0.0
