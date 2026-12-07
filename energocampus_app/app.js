@@ -296,6 +296,8 @@ function openSupabaseModal() {
     </div>
   `;
 
+  $('#drawer').classList.remove('drawer--room');
+  if (window.Classroom3D) window.Classroom3D.stop();
   $('#drawer').hidden = false;
   $('#drawer-backdrop').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -404,22 +406,31 @@ function promptSupabaseKey() {
   openSupabaseModal();
 }
 
+let rtDebounceTimer = null;
+function scheduleLiveRealtimeRefresh() {
+  clearTimeout(rtDebounceTimer);
+  rtDebounceTimer = setTimeout(async () => {
+    const ok = await syncFromSupabase(false);
+    if (!ok) return;
+    if (route === 'settings') {
+      refreshSettingsControllersList();
+    } else if (route !== 'database' && route !== 'telegram') {
+      render();
+    }
+    if (selectedRoom && !$('#drawer').hidden) {
+      openRoom(selectedRoom, true);
+    }
+  }, 380);
+}
+
 function setupSupabaseRealtime() {
   if (!sbClient || sbRealtimeSubscribed) return;
   try {
     sbClient.channel('realtime-energocampus')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, () => {
-        syncFromSupabase().then((ok) => { if (ok && route !== 'database') render(); });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'workstations_devices' }, () => {
-        syncFromSupabase().then((ok) => { if (ok && route !== 'database') render(); });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'telemetry_measurements' }, () => {
-        syncFromSupabase().then((ok) => { if (ok && route !== 'database') render(); });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'saving_recommendations' }, () => {
-        syncFromSupabase().then((ok) => { if (ok && route !== 'database') render(); });
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, scheduleLiveRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'workstations_devices' }, scheduleLiveRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'telemetry_measurements' }, scheduleLiveRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'saving_recommendations' }, scheduleLiveRealtimeRefresh)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           sbRealtimeSubscribed = true;
@@ -724,7 +735,7 @@ function chartCard(withRoomSelect=false){
   return `<section class="panel energy-panel"><div class="panel-heading"><div><h2>Потребление энергии <span class="unit-label">${p.unit}</span></h2><p>Динамика нагрузки за ${period==='day'?'сутки (24 ч)':'неделю (7 дн.)'} ${withRoomSelect&&analyticsRoom!=='all'?`· Кабинет ${analyticsRoom}`:'· Корпус А'}</p></div><div class="analytics-controls">${roomSelectHtml}<div class="segmented" aria-label="Период графика"><button data-period="day" class="${period==='day'?'active':''}">Сутки</button><button data-period="week" class="${period==='week'?'active':''}">Неделя</button></div></div></div>${chart(withRoomSelect)}<div class="chart-footer"><div class="legend"><span><i class="legend-green"></i>С энергоконтролем ИИС</span><span><i class="legend-dash"></i>Базовый прогноз f_ML(X) без контроля</span></div><span class="chart-demo">Синтетический демонстрационный ряд</span></div></section>`;
 }
 function alertPanel(){const a=M.alerts(state.rooms,state.settings);return `<section class="panel alert-panel"><div class="panel-heading"><h2>Обратите внимание <span class="count-badge">${a.length}</span></h2><span class="status-orbit">${icon('bell')}</span></div><div class="alert-list">${a.length?a.slice(0,3).map(x=>`<button class="alert-item" data-open="${x.room}"><span class="alert-symbol ${x.severity==='neutral'?'neutral':''}">${icon(x.type==='offline'?'offline':x.type==='temperature'?'temp':'bolt')}</span><span><strong>Кабинет ${x.room}</strong><span>${x.title}</span><small>${x.description}</small></span>${icon('arrow')}</button>`).join(''):`<div class="all-clear">${icon('check')}Все кабинеты в порядке</div>`}</div><button class="panel-link" data-alerts>Все предупреждения ${icon('arrow')}</button></section>`;}
-function roomCard(r){const a=M.alerts([r],state.settings),n=r.computers.filter(Boolean).length,kw=M.power(r,state.settings),status=!r.online?'Нет связи':a.length?'Требует внимания':r.occupied?'Идёт занятие':'Всё в порядке';return `<button class="room-card ${!r.online?'room-offline':a.length?'room-warning':''}" data-open="${r.id}"><div class="room-top"><span class="room-number">${icon('door')}<strong>${r.id}</strong></span><span class="badge ${!r.online?'badge-gray':a.length?'badge-amber':r.occupied?'badge-blue':'badge-green'}"><i></i>${status}</span></div><div class="room-name">${r.name}</div><div class="room-sensors"><div><span>${icon('pc')}Компьютеры</span><strong>${r.online?`${n}<small> / ${r.total}</small>`:'—'}</strong></div><div><span>${icon('light')}Освещение</span><strong class="${r.online&&r.light?'on-value':''}">${r.online?(r.light?'Включено':'Выключено'):'—'}</strong></div><div><span>${icon('temp')}Температура</span><strong class="${r.online&&(r.temp<state.settings.minTemp||r.temp>state.settings.maxTemp)?'text-amber':''}">${r.online?num(r.temp)+'°C':'—'}</strong></div></div><div class="room-mini"><span>${icon('door')}${r.online?(r.door?'Открыта':'Закрыта'):'Нет данных'}</span><span class="${r.online&&r.windows?'text-amber':''}">${icon('window')}${r.online?(r.windows?'Окно открыто':'Окна закрыты'):'Нет данных'}</span></div><div class="room-bottom"><span>${icon('bolt')}<strong>${kw===null?'—':num(kw,2)}</strong>${kw===null?'Нет телеметрии':'кВт'}</span><span>${r.floor} этаж ${icon('arrow')}</span></div></button>`;}
+function roomCard(r){const a=M.alerts([r],state.settings),n=r.computers.filter(Boolean).length,kw=M.power(r,state.settings),status=!r.online?'Нет связи':a.length?'Требует внимания':r.occupied?'Идёт занятие':'Всё в порядке';return `<button class="room-card ${!r.online?'room-offline':a.length?'room-warning':''}" data-open="${r.id}"><div class="room-top"><span class="room-number">${icon('door')}<strong>${r.id}</strong></span><span class="badge ${!r.online?'badge-gray':a.length?'badge-amber':r.occupied?'badge-blue':'badge-green'}"><i></i>${status}</span></div><div class="room-name">${r.name}</div><div class="room-sensors"><div><span>${icon('pc')}Компьютеры</span><strong>${r.online?`${n}<small> / ${r.total}</small>`:'—'}</strong></div><div><span>${icon('light')}Освещение</span><strong class="${r.online&&r.light?'on-value':''}">${r.online?(r.light?'Включено':'Выключено'):'—'}</strong></div><div><span>${icon('temp')}Температура</span><strong class="${r.online&&(r.temp<state.settings.minTemp||r.temp>state.settings.maxTemp)?'text-amber':''}">${r.online?num(r.temp)+'°C':'—'}</strong></div></div><div class="room-mini"><span>${icon('door')}${r.online?(r.door?'Открыта':'Закрыта'):'Нет данных'}</span><span class="${r.online&&r.windows?'text-amber':''}">${icon('window')}${r.online?(r.windows?'Окно открыто':'Окна закрыты'):'Нет данных'}</span></div><div class="room-bottom"><span>${icon('bolt')}<strong>${kw===null?'—':num(kw,2)}</strong>${kw===null?'Нет телеметрии':'кВт'}</span><span>${icon('cube')}3D · ${r.floor} эт. ${icon('arrow')}</span></div></button>`;}
 function filteredRooms(){return state.rooms.filter(r=>(floor==='all'||r.floor===Number(floor))&&(!query||`${r.id} ${r.name}`.toLowerCase().includes(query.toLowerCase()))&&(filter==='all'||(filter==='attention'&&M.alerts([r],state.settings).length)||(filter==='active'&&r.online&&r.occupied)||(filter==='free'&&r.online&&!r.occupied)));}
 function roomsSection(full=false){const list=filteredRooms();return `<section class="rooms-section"><div class="rooms-title"><div><h2>${full?'Все кабинеты':'Состояние кабинетов'} <span class="plain-count">${state.rooms.length}</span></h2><p>Всё важное о каждом кабинете — в одном месте</p></div><div class="room-tools"><label class="search-box">${icon('search')}<input id="room-search" placeholder="Найти кабинет" aria-label="Найти кабинет" value="${esc(query)}"></label><select id="floor-filter" aria-label="Этаж"><option value="all" ${floor==='all'?'selected':''}>Все этажи</option><option value="2" ${floor==='2'?'selected':''}>2 этаж</option><option value="3" ${floor==='3'?'selected':''}>3 этаж</option></select></div></div><div class="room-tabs" role="group" aria-label="Состояние кабинетов">${[['all','Все кабинеты'],['attention','Требуют внимания'],['active','Идёт занятие'],['free','Свободные']].map(([v,l])=>`<button class="${filter===v?'active':''}" data-filter="${v}">${l}${v==='attention'?`<span>${new Set(M.alerts(state.rooms,state.settings).map(a=>a.room)).size}</span>`:''}</button>`).join('')}</div><div class="room-grid" id="room-grid">${list.length?list.map(roomCard).join(''):'<div class="empty-state">Кабинеты не найдены. Измените поиск или фильтр.</div>'}</div></section>`;}
 function overview(){return heading('Обзор кампуса','Следите за кабинетами. Замечайте потери. Сохраняйте энергию.',dateButton()+`<button class="button" data-export>${icon('download')}Отчёт</button>`)+metrics()+`<div class="insight-row">${chartCard(false)}${alertPanel()}</div>`+roomsSection();}
@@ -746,9 +757,24 @@ function analytics(){
     +`<div class="note">${icon('info')}Текущая мощность рассчитана по модели: ПК — ${state.settings.pcWatts} Вт, освещение кабинета — ${state.settings.lightWatts} Вт, тариф — ${num(tariff,2)} тг/кВт·ч. Временные ряды являются синтетическими демонстрационными данными и не выдаются за показания физических счётчиков.</div>`;
 }
 function events(){return heading('Журнал событий','Предупреждения, рекомендации ИИ и действия оператора в системе.',`<button class="button" id="export-events">${icon('download')}Экспорт журнала</button>`)+`<section class="panel"><div class="panel-heading"><h2>Активные предупреждения</h2><span class="demo-badge">${M.alerts(state.rooms,state.settings).length} событий</span></div><div class="event-alerts">${M.alerts(state.rooms,state.settings).map(a=>`<button class="event-alert" data-open="${a.room}"><span class="alert-symbol ${a.severity==='neutral'?'neutral':''}">${icon(a.type==='offline'?'offline':'warning')}</span><span><strong>Кабинет ${a.room} · ${a.title}</strong><small>${a.description}</small></span>${icon('arrow')}</button>`).join('')||'<div class="empty-state">Активных предупреждений нет</div>'}</div></section><section class="panel history-panel"><div class="panel-heading"><h2>История изменений</h2><span class="muted">Последние 200 событий</span></div><div class="table-scroll"><table><thead><tr><th>Время</th><th>Кабинет</th><th>Событие</th><th>Тип</th></tr></thead><tbody>${state.events.map(e=>`<tr><td>${time(e.at)}<small>${new Date(e.at).toLocaleDateString('ru-RU')}</small></td><td><button class="table-link" data-open="${esc(e.room)}">${e.room==='—'?'Система':'Кабинет '+esc(e.room)}</button></td><td>${esc(e.text)}</td><td><span class="badge ${e.type==='warning'?'badge-amber':e.type==='offline'?'badge-gray':'badge-green'}">${e.type==='warning'?'Внимание':e.type==='offline'?'Нет связи':'Информация'}</span></td></tr>`).join('')}</tbody></table></div></section>`;}
+function renderControllersItemsHtml(){
+  return state.rooms.map(r=>`<button data-open="${r.id}"><span class="controller-icon">${icon('chip')}</span><span><strong>Контроллер ${r.id}</strong><small>Кабинет ${r.id} · ESP32 · Статус: ${M.explainRoom(r,state.settings).stateClass}</small></span><span class="badge ${r.online?'badge-green':'badge-gray'}">${r.online?'На связи':'Нет связи'}</span></button>`).join('');
+}
+function refreshSettingsControllersList(){
+  const cl = document.querySelector('#settings-controller-list');
+  if(!cl) return;
+  cl.innerHTML = renderControllersItemsHtml();
+  fillIcons();
+  cl.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openRoom(b.dataset.open));
+}
 function settings(){
   const tariff=Number(state.settings.tariffKzt||32.5);
-  return heading('Настройки и датчики','Параметры расчёта мощности, тарифа и состояние демонстрационных контроллеров.')+`<div class="settings-layout"><form class="panel settings-form" id="settings-form"><div class="panel-heading"><div><h2>Параметры мониторинга и тариф</h2><p>Применяются ко всем кабинетам корпуса А (таблица system_settings_tariffs)</p></div></div><div class="form-body"><div class="form-row"><label>Мощность одного ПК, Вт<input name="pcWatts" type="number" min="30" max="1000" step="1" required value="${state.settings.pcWatts}"></label><label>Мощность освещения, Вт<input name="lightWatts" type="number" min="10" max="2000" step="1" required value="${state.settings.lightWatts}"></label></div><div class="form-row"><label>Минимум температуры, °C<input name="minTemp" type="number" min="10" max="25" step="0.1" required value="${state.settings.minTemp}"></label><label>Максимум температуры, °C<input name="maxTemp" type="number" min="18" max="35" step="0.1" required value="${state.settings.maxTemp}"></label></div><label>Тариф на электроэнергию, тг/кВт·ч (system_settings_tariffs)<input name="tariffKzt" type="number" min="1" max="500" step="0.1" required value="${tariff}"></label><p class="small-text">Номинальная мощность даёт расчётную оценку. Для коммерческого учёта кВт·ч используется импульсный/цифровой счётчик энергии.</p><button class="button primary" type="submit">${icon('check')}Сохранить параметры</button></div></form><section class="panel"><div class="panel-heading"><h2>Контроллеры кабинетов</h2><span class="badge badge-green">Supabase PostgreSQL 16 · 14 таблиц</span></div><div class="controller-list">${state.rooms.map(r=>`<button data-open="${r.id}"><span class="controller-icon">${icon('chip')}</span><span><strong>Контроллер ${r.id}</strong><small>Кабинет ${r.id} · ESP32 · Статус: ${M.explainRoom(r,state.settings).stateClass}</small></span><span class="badge ${r.online?'badge-green':'badge-gray'}">${r.online?'На связи':'Нет связи'}</span></button>`).join('')}</div></section></div><section class="panel hw3d-panel" id="hardware-3d-stand" aria-label="3D-стенд аппаратного узла аудитории"></section><section class="panel demo-settings"><div><h2>Начать демонстрацию заново</h2><p>Восстановить исходные кабинеты, настройки, рекомендации и журнал в БД и браузере.</p></div><button class="button" id="reset-demo">${icon('reset')}Сбросить демо</button></section>`;
+  const canEdit=isPrivilegedUser();
+  const disAttr=canEdit?'':'disabled';
+  return heading('Настройки и 3D-стенд датчиков','Крупные 3D-модели всех 5 датчиков дипломного проекта, состояние контроллеров ESP32 и параметры расчёта тарифа.')
+    + `<section class="panel hw3d-panel" id="hardware-3d-stand" style="margin-top:0;margin-bottom:22px" aria-label="3D-стенд аппаратного узла аудитории"></section>`
+    + `<div class="settings-layout"><form class="panel settings-form" id="settings-form"><div class="panel-heading"><div><h2>Параметры мониторинга и тариф</h2><p>Применяются ко всем кабинетам корпуса А (таблица system_settings_tariffs)</p></div></div><div class="form-body"><div class="form-row"><label>Мощность одного ПК, Вт<input name="pcWatts" type="number" min="30" max="1000" step="1" required ${disAttr} value="${state.settings.pcWatts}"></label><label>Мощность освещения, Вт<input name="lightWatts" type="number" min="10" max="2000" step="1" required ${disAttr} value="${state.settings.lightWatts}"></label></div><div class="form-row"><label>Минимум температуры, °C<input name="minTemp" type="number" min="10" max="25" step="0.1" required ${disAttr} value="${state.settings.minTemp}"></label><label>Максимум температуры, °C<input name="maxTemp" type="number" min="18" max="35" step="0.1" required ${disAttr} value="${state.settings.maxTemp}"></label></div><label>Тариф на электроэнергию, тг/кВт·ч (system_settings_tariffs)<input name="tariffKzt" type="number" min="1" max="500" step="0.1" required ${disAttr} value="${tariff}"></label><p class="small-text">Номинальная мощность даёт расчётную оценку. Для коммерческого учёта кВт·ч используется импульсный/цифровой счётчик энергии.</p>${canEdit?`<button class="button primary" type="submit">${icon('check')}Сохранить параметры</button>`:`<div class="note" style="margin-top:4px">${icon('info')}Режим просмотра: изменение параметров и тарифа доступно ролям «Энергетик» и «Администратор».</div>`}</div></form><section class="panel"><div class="panel-heading"><h2>Контроллеры кабинетов (открыть 3D-класс)</h2><span class="badge badge-green">Supabase PostgreSQL 16</span></div><div class="controller-list" id="settings-controller-list">${renderControllersItemsHtml()}</div></section></div>`
+    + (isAdminUser()?`<section class="panel demo-settings"><div><h2>Начать демонстрацию заново</h2><p>Восстановить исходные кабинеты, настройки, рекомендации и журнал в облачной БД Supabase.</p></div><button class="button" id="reset-demo">${icon('reset')}Сбросить демо</button></section>`:'');
 }
 let currentDbTable = 'rooms';
 let currentDbTableData = null;
@@ -1084,6 +1110,8 @@ function openRowEditor(idx) {
     </div>
   `;
 
+  $('#drawer').classList.remove('drawer--room');
+  if (window.Classroom3D) window.Classroom3D.stop();
   $('#drawer').hidden = false;
   $('#drawer-backdrop').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -1439,6 +1467,8 @@ function openUserProfileModal(pendingRole=null) {
       </div>
     </div>
   `;
+  $('#drawer').classList.remove('drawer--room');
+  if (window.Classroom3D) window.Classroom3D.stop();
   $('#drawer').hidden = false;
   $('#drawer-backdrop').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -1448,19 +1478,16 @@ function openUserProfileModal(pendingRole=null) {
 
   async function performRoleSwitch(r, pwd) {
     const info = roleNamesMap[r];
-    // Автономный режим (GitHub Pages): сверка SHA-256 без открытого пароля в коде
     const ok = await verifyRolePasswordSha256(r, pwd);
     if (ok) {
       state.roleCode = r;
       state.roleToken = r === 'sysadmin' ? 'demo-role-sysadmin' : 'demo-role-energomanager';
       sessionStorage.setItem('ec_role', r);
-      document.querySelectorAll('.avatar').forEach(a => a.textContent = info.letter);
-      if($('#user-display-name')) $('#user-display-name').textContent = info.title;
-      if($('#user-display-role')) $('#user-display-role').textContent = info.label;
-      toast(`Активирована роль: ${info.title} (автономный режим)`);
+      applyRoleUi();
+      toast(`Активирована роль: ${info.title}`);
       log('—', `Переключение на роль: ${info.title}`);
+      closeRoom();
       render();
-      openUserProfileModal();
     } else {
       const msg = 'Неверный пароль доступа для выбранной роли.';
       toast(msg);
@@ -1475,14 +1502,11 @@ function openUserProfileModal(pendingRole=null) {
         state.roleCode = 'laborant';
         state.roleToken = 'demo-role-laborant';
         sessionStorage.setItem('ec_role', 'laborant');
-        const info = roleNamesMap[r];
-        document.querySelectorAll('.avatar').forEach(a => a.textContent = info.letter);
-        if($('#user-display-name')) $('#user-display-name').textContent = info.title;
-        if($('#user-display-role')) $('#user-display-role').textContent = info.label;
+        applyRoleUi();
         toast('Активен профиль лаборанта (вкладка БД скрыта)');
         log('—', 'Переключение на профиль лаборанта');
+        closeRoom();
         render();
-        openUserProfileModal();
         return;
       }
 
@@ -1708,7 +1732,7 @@ function render(){
   $('#breadcrumb').textContent=routeNames[route];
   document.querySelectorAll('[data-nav]').forEach(e=>e.classList.toggle('active',e.dataset.nav===route));
   if(route==='database'&&!isPrivilegedUser()){ $('#main').innerHTML=accessDenied(); $('#sidebar').classList.remove('is-open'); fillIcons(); bindMain(); return; }
-  $('#main').innerHTML=({overview,rooms:()=>heading('Кабинеты','Состояние оборудования, датчиков, объяснений XAI и рекомендаций.',dateButton())+roomsSection(true),analytics,events,database,telegram,settings,about}[route])();
+  $('#main').innerHTML=({overview,rooms:()=>heading('Кабинеты','Нажмите на любой кабинет, чтобы сразу увидеть его живую 3D-модель, состояние датчиков и нагрузку.',dateButton()+`<button class="button" id="goto-3d-stand-btn">${icon('cube')}3D-стенд датчиков</button>`)+roomsSection(true),analytics,events,database,telegram,settings,about}[route])();
   $('#sidebar').classList.remove('is-open');
   fillIcons();
   bindMain();
@@ -1725,12 +1749,8 @@ function bindMain(){
   if($('#topbar-avatar')) $('#topbar-avatar').onclick=()=>openUserProfileModal();
   if($('#sidebar-avatar')) $('#sidebar-avatar').onclick=()=>openUserProfileModal();
 
-  // Монтирование 3D-стенда аппаратных узлов и датчиков на вкладке «Настройки и датчики»
-  if(route==='settings' && window.Hardware3DStand){
-    window.Hardware3DStand.mount('#hardware-3d-stand');
-  } else if(window.Hardware3DStand){
-    window.Hardware3DStand.stop();
-  }
+  // Переход к крупному 3D-стенду датчиков из раздела «Кабинеты»
+  if($('#goto-3d-stand-btn')) $('#goto-3d-stand-btn').onclick=()=>{ location.hash='settings'; };
 
   // Обработчики вкладки «Telegram-бот»
   if(route==='telegram'){
@@ -1862,16 +1882,9 @@ function bindMain(){
     toast('Модель ИИ адаптирована: v1.3-gbr-adapted');
     render();
   };
-  if($('#room-search'))$('#room-search').oninput=e=>{query=e.target.value;const list=filteredRooms();$('#room-grid').innerHTML=list.length?list.map(roomCard).join(''):'<div class="empty-state">Кабинеты не найдены. Измените поиск или фильтр.</div>';$('#room-grid').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openRoom(b.dataset.open));};
+  if($('#room-search'))$('#room-search').oninput=e=>{query=e.target.value;const list=filteredRooms();$('#room-grid').innerHTML=list.length?list.map(roomCard).join(''):'<div class="empty-state">Кабинеты не найдены. Измените поиск или фильтр.</div>';fillIcons();$('#room-grid').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openRoom(b.dataset.open));};
   if($('#floor-filter'))$('#floor-filter').onchange=e=>{floor=e.target.value;render();};
   if($('[data-alerts]'))$('[data-alerts]').onclick=()=>location.hash='events';
-  if($('#settings-form')&&!isPrivilegedUser()){
-    const f=$('#settings-form');
-    f.querySelectorAll('input').forEach(i=>i.disabled=true);
-    f.querySelector('button[type=submit]')?.remove();
-    f.querySelector('.form-body')?.insertAdjacentHTML('beforeend',`<div class="note">${icon('info')}Режим просмотра: изменение параметров и тарифа доступно ролям «Энергетик» и «Администратор».</div>`);
-  }
-  if($('#reset-demo')&&!isAdminUser())$('#reset-demo').closest('section')?.remove();
   if($('#settings-form'))$('#settings-form').onsubmit=async e=>{
     e.preventDefault();
     if(!isPrivilegedUser()){toast('Для изменения уставок и тарифа требуется роль Энергетика или Администратора');return;}
@@ -1893,6 +1906,198 @@ function bindMain(){
     }
   };
   if($('#export-events'))$('#export-events').onclick=()=>csv('energo-events.csv',[['Время','Кабинет','Событие','Тип'],...state.events.map(e=>[new Date(e.at).toISOString(),e.room,e.text,e.type])]);
+
+  // Монтирование 3D-стенда датчиков строго ПОСЛЕ финализации DOM активной роли RBAC
+  if(route==='settings' && window.Hardware3DStand){
+    window.Hardware3DStand.mount('#hardware-3d-stand');
+  } else if(window.Hardware3DStand){
+    window.Hardware3DStand.stop();
+  }
+}
+
+function buildRoomDetailsHtml(r){
+  const s = state.settings;
+  const n = r.computers.filter(Boolean).length;
+  const a = M.alerts([r], s);
+  const xai = M.explainRoom(r, s);
+  const pcKw = (n * Number(s.pcWatts || 150)) / 1000;
+  const lightKw = (r.light ? Number(s.lightWatts || 120) : 0) / 1000;
+  const totalKw = pcKw + lightKw;
+
+  const tempBad = r.online && (Number(r.temp) < Number(s.minTemp) || Number(r.temp) > Number(s.maxTemp));
+  const lightBad = r.online && r.light && !r.occupied;
+  const pcsBad = r.online && n > 0 && !r.occupied;
+  const winBad = r.online && Number(r.windows) > 0 && (!r.occupied || tempBad);
+  const doorBad = r.online && r.door && !r.occupied;
+  const hasViolations = r.online && (lightBad || pcsBad || winBad || doorBad || tempBad);
+
+  let verdictCls = 'verdict-ok';
+  let verdictIcon = 'check';
+  let verdictTitle = 'Всё в норме';
+  let verdictDesc = r.occupied
+    ? `В аудитории идёт занятие по расписанию: работает ${n} из ${r.total} ПК${r.light ? ' и освещение' : ''}, климат в норме (${num(r.temp)} °C).`
+    : 'Кабинет свободен: лишний свет и компьютеры выключены, окна и дверь закрыты, температура в норме.';
+  let verdictActionBtn = '';
+
+  if (!r.online) {
+    verdictCls = 'verdict-offline';
+    verdictIcon = 'offline';
+    verdictTitle = 'Нет связи с ESP32';
+    verdictDesc = 'Контроллер аудитории не отвечает (S0_OFFLINE). Показания мощности скрыты, расчёт экономии заблокирован (строго 0 ₸ по правилу NFR-2).';
+    verdictActionBtn = `<button type="button" class="button primary" id="restore-esp-btn">${icon('wifi')}Восстановить связь</button>`;
+  } else if (hasViolations) {
+    verdictCls = 'verdict-warn';
+    verdictIcon = 'warning';
+    verdictTitle = 'Есть нарушения';
+    const reasons = [];
+    if (pcsBad) reasons.push(`в пустом классе забыто ${n} ПК (${num(pcKw, 2)} кВт)`);
+    if (lightBad) reasons.push(`горит свет без людей (${num(lightKw, 2)} кВт)`);
+    if (winBad) reasons.push('открыто окно');
+    if (tempBad) reasons.push(`температура ${num(r.temp)} °C вне нормы ${s.minTemp}–${s.maxTemp} °C`);
+    if (doorBad) reasons.push('не закрыта входная дверь');
+    verdictDesc = 'Обнаружено: ' + reasons.join(' · ') + '.';
+    verdictActionBtn = `<button type="button" class="button primary" id="fix-all-room-btn">${icon('check')}Устранить нарушения в 1 клик</button>`;
+  }
+
+  const sensorRows = [
+    {
+      ic: r.online ? 'wifi' : 'offline',
+      name: 'Контроллер ESP32 (связь x7)',
+      val: r.online ? 'На связи · пакеты каждые 5 с' : 'Обрыв связи Wi-Fi (S0_OFFLINE)',
+      st: r.online ? 'ok' : 'off',
+      badge: r.online ? 'В норме' : 'Нет связи'
+    },
+    {
+      ic: 'light',
+      name: 'Датчик света и реле (x2)',
+      val: !r.online ? 'Состояние неизвестно' : (r.light ? `Свет включён · ${num(lightKw, 2)} кВт (${s.lightWatts} Вт)` : 'Свет выключен · 0,00 кВт'),
+      st: !r.online ? 'off' : (lightBad ? 'bad' : 'ok'),
+      badge: !r.online ? 'Нет связи' : (lightBad ? 'Нарушение' : 'В норме')
+    },
+    {
+      ic: 'pc',
+      name: 'Линия компьютеров SCT-013 (x1)',
+      val: !r.online ? 'Состояние неизвестно' : `${n} из ${r.total} ПК включено · ${num(pcKw, 2)} кВт`,
+      st: !r.online ? 'off' : (pcsBad ? 'bad' : 'ok'),
+      badge: !r.online ? 'Нет связи' : (pcsBad ? 'Нарушение' : 'В норме')
+    },
+    {
+      ic: 'window',
+      name: 'Датчик окна MC-38 (x6)',
+      val: !r.online ? 'Состояние неизвестно' : (r.windows ? 'Окно открыто' : 'Окно плотно закрыто'),
+      st: !r.online ? 'off' : (winBad ? 'bad' : 'ok'),
+      badge: !r.online ? 'Нет связи' : (winBad ? 'Нарушение' : 'В норме')
+    },
+    {
+      ic: 'door',
+      name: 'Геркон входной двери MC-38 (x6)',
+      val: !r.online ? 'Состояние неизвестно' : (r.door ? 'Входная дверь открыта' : 'Входная дверь закрыта'),
+      st: !r.online ? 'off' : (doorBad ? 'bad' : 'ok'),
+      badge: !r.online ? 'Нет связи' : (doorBad ? 'Нарушение' : 'В норме')
+    },
+    {
+      ic: 'temp',
+      name: 'Термодатчик DS18B20 (климат x5)',
+      val: !r.online ? 'Состояние неизвестно' : `${num(r.temp)} °C (норма ${s.minTemp}–${s.maxTemp} °C)`,
+      st: !r.online ? 'off' : (tempBad ? 'bad' : 'ok'),
+      badge: !r.online ? 'Нет связи' : (tempBad ? 'Нарушение' : 'В норме')
+    }
+  ];
+
+  const recStatus = r.recStatus || (a.length ? 'new' : 'completed');
+  const recBadgeClass = recStatus === 'completed' ? 'badge-green' : (recStatus === 'rejected' ? 'badge-gray' : 'badge-amber');
+
+  return `
+    <div class="room-verdict-card ${verdictCls}">
+      <div class="room-verdict-left">
+        <span class="room-verdict-icon">${icon(verdictIcon)}</span>
+        <div class="room-verdict-text">
+          <strong>${verdictTitle}</strong>
+          <p>${esc(verdictDesc)}</p>
+        </div>
+      </div>
+      ${verdictActionBtn}
+    </div>
+
+    <div class="room-power-grid" aria-label="Расчёт нагрузки по свету и компьютерам">
+      <div class="room-power-item">
+        <small>Свет потребляет</small>
+        <strong>${r.online ? num(lightKw, 2) + ' кВт' : 'Скрыто'}</strong>
+        <span>${r.online ? (r.light ? s.lightWatts + ' Вт · включён' : '0 Вт · выключен') : 'нет связи ESP32'}</span>
+      </div>
+      <div class="room-power-item">
+        <small>ПК потребляют</small>
+        <strong>${r.online ? num(pcKw, 2) + ' кВт' : 'Скрыто'}</strong>
+        <span>${r.online ? `${n} из ${r.total} ПК (по ${s.pcWatts} Вт)` : 'нет связи ESP32'}</span>
+      </div>
+      <div class="room-power-item">
+        <small>Общая мощность</small>
+        <strong>${r.online ? num(totalKw, 2) + ' кВт' : '—'}</strong>
+        <span>${r.online ? (r.occupied ? 'идёт занятие' : (totalKw > 0 ? 'холостой расход' : 'нагрузки нет')) : 'нет телеметрии'}</span>
+      </div>
+      <div class="room-power-item saving">
+        <small>Экономия (за 4 ч)</small>
+        <strong>${r.online ? num(xai.savingKzt4h, 0) + ' ₸' : '0 ₸'}</strong>
+        <span>${r.online ? `${num(xai.saving4h, 2)} кВт·ч · тариф ${num(s.tariffKzt, 1)} ₸` : '0,00 кВт·ч · правило NFR-2'}</span>
+      </div>
+    </div>
+
+    <div class="section-title"><h3>${icon('chip')}Статус всех датчиков кабинета</h3><span>${r.online ? (hasViolations ? 'Обнаружены отклонения' : 'Все датчики в норме') : 'Ожидание связи'}</span></div>
+    <div class="room-sensors-checklist">
+      ${sensorRows.map(sr => `
+        <div class="sensor-check-item ${sr.st === 'bad' ? 'is-bad' : (sr.st === 'off' ? 'is-off' : '')}">
+          <div class="sensor-check-info">
+            ${icon(sr.ic)}
+            <div>
+              <strong>${esc(sr.name)}</strong>
+              <small>${esc(sr.val)}</small>
+            </div>
+          </div>
+          <span class="sensor-pill ${sr.st}">${sr.badge}</span>
+        </div>
+      `).join('')}
+    </div>
+
+    ${r.online && (a.length || r.recProcessedAt) ? `<section class="rec-box" aria-label="Управление рекомендацией лаборанта">
+      <div class="rec-top"><strong>Рекомендация дежурному лаборанту (BP-10 / BP-11)</strong><span class="badge ${recBadgeClass}">${statusLabels[recStatus]||recStatus}</span></div>
+      <p class="small-text">${r.recProcessedAt?`Обработано оператором: ${time(r.recProcessedAt)}${r.recComment?' · Комментарий: '+esc(r.recComment):''}`:esc(xai.action)}</p>
+      <div class="rec-actions">
+        <button class="button" data-rec-act="accepted" ${recStatus==='accepted'?'disabled':''}>Принять в работу</button>
+        <button class="button primary" data-rec-act="completed">${icon('check')}Выключить технику и подтвердить</button>
+        <button class="button" data-rec-act="rejected">Отклонить</button>
+      </div>
+    </section>` : ''}
+
+    <div class="section-title"><h3>${icon('pc')}Поштучное управление компьютерами и температурой</h3><span>${r.online?n:'?'} вкл из ${r.total}</span></div>
+    <div class="classroom" style="margin-bottom:16px">
+      <div class="pc-grid">${r.computers.map((on,i)=>`<button class="pc ${r.online?(on?'pc-on':''):'pc-unknown'}" data-pc="${i}" ${!r.online?'disabled':''} aria-label="ПК ${i+1}" aria-pressed="${r.online&&on}">${icon('pc')}<span>ПК ${String(i+1).padStart(2,'0')}</span><i></i></button>`).join('')}</div>
+      <label class="temp-control" style="margin:16px 0 4px"><span>Температура воздуха в кабинете <strong id="temp-value">${num(r.temp)} °C</strong></span><input aria-label="Температура в кабинете" type="range" id="temp-slider" min="10" max="35" step="0.1" value="${r.temp}" ${!r.online?'disabled':''}></label>
+    </div>
+
+    <section class="xai-panel" aria-label="Объяснимость решения ИИ (XAI)">
+      <div class="xai-header"><h3>${icon('chip')}Детальный разбор ИИ-ядра (XAI)</h3><span class="badge ${xai.stateClass==='S3_EXCESS'?'badge-amber':xai.stateClass==='S0_OFFLINE'?'badge-gray':'badge-green'}">${xai.stateClass} · Доверие ${num(xai.confidence*100,0)}%</span></div>
+      <div class="xai-factors">${xai.factors.map(f=>`<div class="xai-factor-row"><div class="xai-factor-top"><span>${esc(f.label)}</span><span>${esc(f.value)} (${f.pct}%)</span></div><div class="xai-bar"><i style="width:${Math.max(4,f.pct)}%"></i></div></div>`).join('')}</div>
+      <div class="xai-formula">${esc(xai.formula)}</div>
+    </section>
+  `;
+}
+
+function buildRoomQuickBarHtml(r){
+  const n = r.computers.filter(Boolean).length;
+  const lightWarn = r.online && r.light && !r.occupied;
+  const pcsWarn = r.online && n > 0 && !r.occupied;
+  const winWarn = r.online && r.windows > 0 && !r.occupied;
+  const doorWarn = r.online && r.door && !r.occupied;
+  return `
+    <button type="button" class="room3d-btn ${lightWarn?'is-warn':(r.online&&r.light?'is-on':'')}" id="q3d-light-btn" ${!r.online?'disabled':''}>${icon('light')}${r.light?'Выкл свет':'Вкл свет'}</button>
+    <button type="button" class="room3d-btn ${pcsWarn?'is-warn':(r.online&&n>0?'is-on':'')}" id="q3d-pcs-btn" ${!r.online?'disabled':''}>${icon('pc')}${n>0?`Выкл все ПК (${n})`:'Вкл ПК'}</button>
+    <button type="button" class="room3d-btn ${winWarn?'is-warn':(r.online&&r.windows?'is-on':'')}" id="q3d-win-btn" ${!r.online?'disabled':''}>${icon('window')}${r.windows?'Закрыть окно':'Открыть окно'}</button>
+    <button type="button" class="room3d-btn ${doorWarn?'is-warn':(r.online&&r.door?'is-on':'')}" id="q3d-door-btn" ${!r.online?'disabled':''}>${icon('door')}${r.door?'Закрыть дверь':'Открыть дверь'}</button>
+    <button type="button" class="room3d-btn ${r.online&&r.occupied?'is-on':''}" id="q3d-occ-btn" ${!r.online?'disabled':''}>${icon('users')}${r.occupied?'Идёт пара':'Класс пуст'}</button>
+    <button type="button" class="room3d-btn ${!r.online?'is-warn':'is-on'}" id="q3d-online-btn">${icon(r.online?'wifi':'offline')}${r.online?'ESP32: На связи':'ESP32: Вкл связь'}</button>
+    <button type="button" class="room3d-btn" id="q3d-reset-cam">${icon('reset')}Сбросить вид</button>
+    <button type="button" class="room3d-btn is-accent" id="open-3d-node-btn">${icon('cube')}3D-датчики крупно</button>
+  `;
 }
 
 function openRoom(id,refresh=false){
@@ -1900,29 +2105,141 @@ function openRoom(id,refresh=false){
   if(!r)return;
   if(!refresh)lastFocus=document.activeElement;
   selectedRoom=id;
-  const n=r.computers.filter(Boolean).length,a=M.alerts([r],state.settings),xai=M.explainRoom(r,state.settings);
-  const recStatus = r.recStatus || (a.length?'new':'completed');
-  const recBadgeClass = recStatus==='completed'?'badge-green':recStatus==='rejected'?'badge-gray':'badge-amber';
-  $('#drawer').innerHTML=`<div class="drawer-header"><div><span class="eyebrow">${r.floor} ЭТАЖ · КОРПУС А · ${xai.stateClass}</span><h2 id="drawer-title">Кабинет ${r.id}</h2><p>${r.name}</p></div><button class="icon-button" id="close-drawer" aria-label="Закрыть кабинет">${icon('close')}</button></div><div class="drawer-content"><div class="drawer-status"><span class="badge ${r.online?'badge-green':'badge-gray'}">${icon(r.online?'wifi':'offline')}${r.online?'Контроллер на связи':'Нет связи'}</span><span>${r.online?'Синтетические демо-данные':'Последний сигнал: '+time(r.updatedAt)}</span></div>${a.map(x=>`<div class="drawer-alert ${x.severity==='neutral'?'neutral':''}">${icon(x.type==='offline'?'offline':'warning')}<div><strong>${x.title}</strong><p>${x.description}</p></div></div>`).join('')}<div class="room-detail-metrics"><div><small>Расчётная мощность</small><strong>${r.online?num(M.power(r,state.settings),2):'—'}<span> ${r.online?'кВт':'Нет телеметрии'}</span></strong></div><div><small>Потенциал экономии (4 ч)</small><strong>${r.online?num(xai.saving4h,2):'0,00'}<span> кВт·ч (${num(xai.savingKzt4h,0)} тг)</span></strong></div></div>
-  <section class="xai-panel" aria-label="Объяснимость решения ИИ (XAI)">
-    <div class="xai-header"><h3>${icon('chip')}Интеллектуальный анализ и объяснимость (XAI)</h3><span class="badge ${xai.stateClass==='S3_EXCESS'?'badge-amber':xai.stateClass==='S0_OFFLINE'?'badge-gray':'badge-green'}">Доверие: ${num(xai.confidence*100,0)}%</span></div>
-    <p class="small-text"><strong>Класс состояния:</strong> ${xai.stateLabel}${xai.baselineKw!==null?` · Прогноз нормы f_ML(X): ${num(xai.baselineKw,2)} кВт`:''}</p>
-    <div class="xai-factors">${xai.factors.map(f=>`<div class="xai-factor-row"><div class="xai-factor-top"><span>${esc(f.label)}</span><span>${esc(f.value)} (${f.pct}%)</span></div><div class="xai-bar"><i style="width:${Math.max(4,f.pct)}%"></i></div></div>`).join('')}</div>
-    <p class="small-text"><strong>Рекомендация ИИС:</strong> ${esc(xai.action)}</p>
-    <div class="xai-formula">${esc(xai.formula)}</div>
-  </section>
-  ${r.online && (a.length || r.recProcessedAt) ? `<section class="rec-box" aria-label="Управление рекомендацией лаборанта">
-    <div class="rec-top"><strong>Жизненный цикл рекомендации (BP-10 / BP-11)</strong><span class="badge ${recBadgeClass}">${statusLabels[recStatus]||recStatus}</span></div>
-    <p class="small-text">${r.recProcessedAt?`Обработано оператором: ${time(r.recProcessedAt)}${r.recComment?' · Комментарий: '+esc(r.recComment):''}`:'Ожидает решения дежурного лаборанта (система не отключает питание без подтверждения человека).'}</p>
-    <div class="rec-actions">
-      <button class="button" data-rec-act="accepted" ${recStatus==='accepted'?'disabled':''}>Принять в работу</button>
-      <button class="button primary" data-rec-act="completed">${icon('check')}Выключить технику и подтвердить</button>
-      <button class="button" data-rec-act="rejected">Отклонить</button>
-    </div>
-  </section>` : ''}
-  <div class="section-title"><h3>Схема компьютерного класса</h3><span>${r.online?n:'?'} активных из ${r.total}</span></div><div class="classroom"><div class="classroom-board">ЭКРАН / ПРЕПОДАВАТЕЛЬ</div><div class="pc-grid">${r.computers.map((on,i)=>`<button class="pc ${r.online?(on?'pc-on':''):'pc-unknown'}" data-pc="${i}" ${!r.online?'disabled':''} aria-label="ПК ${i+1}: ${r.online?(on?'включён, выключить в демо':'выключен, включить в демо'):'нет данных'}" aria-pressed="${r.online&&on}">${icon('pc')}<span>ПК ${String(i+1).padStart(2,'0')}</span><i></i></button>`).join('')}</div><div class="classroom-door">${icon('door')}ВХОД</div></div><p class="small-text room-hint">Нажмите на компьютер, чтобы изменить его состояние в симуляторе.</p><div class="section-title"><h3>Показания датчиков</h3><span>Текущее состояние</span></div><div class="sensor-detail-grid">${[['light','Освещение',r.light?'Включено':'Выключено'],['door','Дверь',r.door?'Открыта':'Закрыта'],['window','Окна',r.windows?'Одно открыто':'Все закрыты'],['temp','Температура',num(r.temp)+' °C']].map(([i,t,v])=>`<div>${icon(i)}<span>${t}<strong>${r.online?v:'Нет данных'}</strong></span></div>`).join('')}</div><button type="button" class="button full-width hw3d-room-jump" id="open-3d-node-btn">${icon('cube')}Осмотреть 3D-узел кабинета</button><section class="simulator"><div class="section-title"><h3>${icon('play')}Симулятор датчиков</h3><span class="badge badge-green">Демо</span></div><p>Измените показания и посмотрите, как пересчитывается объяснение XAI и потенциал экономии.</p><label class="toggle-row"><span>Связь с контроллером</span><input type="checkbox" data-field="online" ${r.online?'checked':''} role="switch"><span class="switch"></span></label><label class="toggle-row"><span>В кабинете идёт занятие<small>Задаётся вручную лаборантом или по расписанию</small></span><input type="checkbox" data-field="occupied" ${r.occupied?'checked':''} ${!r.online?'disabled':''} role="switch"><span class="switch"></span></label>${[['light','Свет включён'],['door','Дверь открыта'],['windows','Окно открыто']].map(([k,t])=>`<label class="toggle-row"><span>${t}</span><input type="checkbox" data-field="${k}" ${r[k]?'checked':''} ${!r.online?'disabled':''} role="switch"><span class="switch"></span></label>`).join('')}<label class="temp-control"><span>Температура <strong id="temp-value">${num(r.temp)} °C</strong></span><input aria-label="Температура в кабинете" type="range" id="temp-slider" min="10" max="35" step="0.1" value="${r.temp}" ${!r.online?'disabled':''}></label><button class="button primary full-width" id="shutdown-demo" ${!r.online?'disabled':''}>${icon('leaf')}Смоделировать выключение техники</button><p class="small-text">Меняется только демонстрация. Для реальных ПК потребуется штатное завершение работы.</p></section></div>`;
-  $('#drawer').hidden=false;$('#drawer-backdrop').hidden=false;document.body.style.overflow='hidden';
+  const xai=M.explainRoom(r,state.settings);
+  const drawerEl = $('#drawer');
+  drawerEl.classList.add('drawer--room');
+
+  const existingHost = drawerEl.querySelector('#room-3d-host');
+  const isSameMounted = refresh && existingHost && drawerEl.dataset.mountedRoom === String(r.id);
+
+  if (!isSameMounted) {
+    drawerEl.dataset.mountedRoom = String(r.id);
+    drawerEl.innerHTML = `
+      <div class="drawer-header">
+        <div>
+          <span class="eyebrow" id="drawer-room-eyebrow">${r.floor} ЭТАЖ · КОРПУС А · ${xai.stateClass}</span>
+          <h2 id="drawer-title">Кабинет ${r.id}</h2>
+          <p>${esc(r.name)}</p>
+        </div>
+        <button class="icon-button" id="close-drawer" aria-label="Закрыть кабинет">${icon('close')}</button>
+      </div>
+      <div class="drawer-content">
+        <section class="room3d-card" aria-label="Интерактивная 3D-модель кабинета с датчиками">
+          <div class="room3d-stage">
+            <div class="room3d-top-bar">
+              <span class="room3d-title-pill">${icon('cube')}3D-модель каб. ${r.id} · вращайте мышкой / пальцем</span>
+              <div class="room3d-legend">
+                <span><i class="room3d-dot ok"></i>Норма</span>
+                <span><i class="room3d-dot bad"></i>Нарушение</span>
+                <span><i class="room3d-dot off"></i>Нет связи</span>
+              </div>
+            </div>
+            <div class="room3d-canvas-host" id="room-3d-host"></div>
+          </div>
+          <div class="room3d-actions" id="room-quick-bar">${buildRoomQuickBarHtml(r)}</div>
+        </section>
+        <div id="room-details-slot">${buildRoomDetailsHtml(r)}</div>
+      </div>
+    `;
+  } else {
+    const eb = drawerEl.querySelector('#drawer-room-eyebrow');
+    if (eb) eb.textContent = `${r.floor} ЭТАЖ · КОРПУС А · ${xai.stateClass}`;
+    const qb = drawerEl.querySelector('#room-quick-bar');
+    if (qb) qb.innerHTML = buildRoomQuickBarHtml(r);
+    const ds = drawerEl.querySelector('#room-details-slot');
+    if (ds) ds.innerHTML = buildRoomDetailsHtml(r);
+  }
+
+  drawerEl.hidden=false;$('#drawer-backdrop').hidden=false;document.body.style.overflow='hidden';
   $('#close-drawer').onclick=closeRoom;
+
+  if (window.Classroom3D) {
+    if (!isSameMounted) {
+      window.Classroom3D.mount('#room-3d-host', r, state.settings);
+    } else {
+      window.Classroom3D.update(r, state.settings);
+    }
+  }
+
+  // Обработчики крупных кнопок управления в 1 клик под 3D-сценой
+  if ($('#q3d-light-btn')) {
+    $('#q3d-light-btn').onclick = () => {
+      r.light = !r.light;
+      r.recStatus = 'new';
+      mutated(r, r.light ? 'Освещение включено' : 'Освещение выключено');
+    };
+  }
+  if ($('#q3d-pcs-btn')) {
+    $('#q3d-pcs-btn').onclick = () => {
+      const anyOn = r.computers.some(Boolean);
+      if (anyOn) {
+        r.computers.fill(false);
+        if (!r.light && !r.windows) { r.recStatus = 'completed'; r.recProcessedAt = Date.now(); }
+        mutated(r, 'Все компьютеры в кабинете выключены');
+      } else {
+        const turnCnt = Math.min(4, r.total);
+        r.computers = r.computers.map((_, idx) => idx < turnCnt);
+        r.recStatus = 'new';
+        mutated(r, `Включено ${turnCnt} ПК в кабинете`);
+      }
+    };
+  }
+  if ($('#q3d-win-btn')) {
+    $('#q3d-win-btn').onclick = () => {
+      r.windows = r.windows ? 0 : 1;
+      r.recStatus = 'new';
+      mutated(r, r.windows ? 'Окно открыто' : 'Окно закрыто');
+    };
+  }
+  if ($('#q3d-door-btn')) {
+    $('#q3d-door-btn').onclick = () => {
+      r.door = !r.door;
+      mutated(r, r.door ? 'Входная дверь открыта' : 'Входная дверь закрыта');
+    };
+  }
+  if ($('#q3d-occ-btn')) {
+    $('#q3d-occ-btn').onclick = () => {
+      r.occupied = !r.occupied;
+      r.recStatus = 'new';
+      mutated(r, r.occupied ? 'Отмечено начало учебного занятия' : 'Кабинет отмечен свободным');
+    };
+  }
+  if ($('#q3d-online-btn')) {
+    $('#q3d-online-btn').onclick = () => {
+      r.online = !r.online;
+      mutated(r, r.online ? 'Связь с контроллером ESP32 восстановлена' : 'Потеряна связь с контроллером ESP32 (S0_OFFLINE)', r.online ? 'info' : 'offline');
+    };
+  }
+  if ($('#q3d-reset-cam')) {
+    $('#q3d-reset-cam').onclick = () => {
+      if (window.Classroom3D) window.Classroom3D.resetView();
+    };
+  }
+  if ($('#restore-esp-btn')) {
+    $('#restore-esp-btn').onclick = () => {
+      r.online = true;
+      mutated(r, 'Связь с контроллером ESP32 восстановлена');
+    };
+  }
+  if ($('#fix-all-room-btn')) {
+    $('#fix-all-room-btn').onclick = () => {
+      if (!r.occupied) {
+        r.computers.fill(false);
+        r.light = false;
+        r.door = false;
+      }
+      r.windows = 0;
+      if (r.temp < state.settings.minTemp || r.temp > state.settings.maxTemp) {
+        r.temp = 21.5;
+      }
+      r.recStatus = 'completed';
+      r.recProcessedAt = Date.now();
+      r.recComment = 'Устранено оператором в 1 клик';
+      mutated(r, 'Все нарушения в кабинете устранены (техника выключена, окно и дверь закрыты)');
+      toast('✅ Все нарушения устранены и сохранены в Supabase!');
+    };
+  }
+
   if($('#open-3d-node-btn')){
     $('#open-3d-node-btn').onclick=()=>{
       window.__focus3dRoomId = r.id;
@@ -1938,12 +2255,12 @@ function openRoom(id,refresh=false){
       }, 80);
     };
   }
-  $('#drawer').querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.pc);r.computers[i]=!r.computers[i];r.recStatus='new';mutated(r,`ПК ${i+1} ${r.computers[i]?'включён':'выключен'} в симуляторе`);});
-  $('#drawer').querySelectorAll('[data-field]').forEach(c=>c.onchange=()=>{const k=c.dataset.field;r[k]=k==='windows'?(c.checked?1:0):c.checked;r.recStatus='new';const texts={online:c.checked?'Связь восстановлена (демо)':'Связь потеряна (демо)',occupied:c.checked?'Начато занятие (демо)':'Кабинет отмечен свободным (демо)',light:c.checked?'Освещение включено (демо)':'Освещение выключено (демо)',door:c.checked?'Дверь открыта (демо)':'Дверь закрыта (демо)',windows:c.checked?'Окно открыто (демо)':'Окно закрыто (демо)'};mutated(r,texts[k],k==='online'&&!c.checked?'offline':'info');});
-  $('#temp-slider').oninput=e=>$('#temp-value').textContent=num(Number(e.target.value))+' °C';
-  $('#temp-slider').onchange=e=>{r.temp=Number(e.target.value);r.recStatus='new';mutated(r,'Температура изменена: '+num(r.temp)+' °C (демо)');};
-  $('#shutdown-demo').onclick=()=>{r.computers.fill(false);r.light=false;r.windows=0;r.recStatus='completed';r.recProcessedAt=Date.now();r.recComment='Штатное отключение лаборантом';mutated(r,'Компьютеры и свет выключены по подтверждению лаборанта');toast('Техника выключена, статус рекомендации: Выполнена');};
-  $('#drawer').querySelectorAll('[data-rec-act]').forEach(btn=>btn.onclick=async()=>{
+  drawerEl.querySelectorAll('[data-pc]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.pc);r.computers[i]=!r.computers[i];r.recStatus='new';mutated(r,`ПК ${i+1} ${r.computers[i]?'включён':'выключен'}`);});
+  if ($('#temp-slider')) {
+    $('#temp-slider').oninput=e=>{ if($('#temp-value')) $('#temp-value').textContent=num(Number(e.target.value))+' °C'; };
+    $('#temp-slider').onchange=e=>{r.temp=Number(e.target.value);r.recStatus='new';mutated(r,'Температура изменена: '+num(r.temp)+' °C');};
+  }
+  drawerEl.querySelectorAll('[data-rec-act]').forEach(btn=>btn.onclick=async()=>{
     const act = btn.dataset.recAct;
     let comment = '';
     if(act==='rejected'){
@@ -1963,8 +2280,30 @@ function openRoom(id,refresh=false){
   });
   if(!refresh)$('#close-drawer').focus();
 }
-function mutated(r,text,type='info'){const active=document.activeElement;const pos=$('#drawer').scrollTop;const field=active?.dataset.field,pc=active?.dataset.pc,controlId=active?.id;if(r.online)r.updatedAt=Date.now();log(r.id,text,type);pushRoomTelemetry(r,text);render();openRoom(r.id,true);const focusTarget=field?$('#drawer').querySelector('[data-field="'+field+'"]'):pc!==undefined?$('#drawer').querySelector('[data-pc="'+pc+'"]'):controlId?document.getElementById(controlId):$('#close-drawer');focusTarget?.focus({preventScroll:true});$('#drawer').scrollTop=pos;}
-function closeRoom(){$('#drawer').hidden=true;$('#drawer-backdrop').hidden=true;document.body.style.overflow='';selectedRoom=null;if(lastFocus?.isConnected)lastFocus.focus();else $('#main').focus();}
+function mutated(r,text,type='info'){
+  const pos=$('#drawer').scrollTop;
+  if(r.online)r.updatedAt=Date.now();
+  log(r.id,text,type);
+  pushRoomTelemetry(r,text);
+  if(route==='settings'){
+    refreshSettingsControllersList();
+  } else if(route!=='database' && route!=='telegram'){
+    render();
+  }
+  openRoom(r.id,true);
+  $('#drawer').scrollTop=pos;
+}
+function closeRoom(){
+  if(window.Classroom3D) window.Classroom3D.stop();
+  const d=$('#drawer');
+  d.hidden=true;
+  d.classList.remove('drawer--room');
+  delete d.dataset.mountedRoom;
+  $('#drawer-backdrop').hidden=true;
+  document.body.style.overflow='';
+  selectedRoom=null;
+  if(lastFocus?.isConnected)lastFocus.focus();else $('#main').focus();
+}
 function csv(filename,rows){const payload='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');const url=URL.createObjectURL(new Blob([payload],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('CSV-отчёт скачан');}
 function exportRooms(){
   const tariff=Number(state.settings.tariffKzt||32.5);
@@ -2007,5 +2346,10 @@ document.addEventListener('click', (e) => {
 initSupabase();
 updateSupabaseBadge('connecting');
 render();
-syncFromSupabase(false).then(ok=>{ if(ok) render(); });
+syncFromSupabase(false).then(ok=>{
+  if(!ok) return;
+  if(route==='settings') refreshSettingsControllersList();
+  else if(route!=='database' && route!=='telegram') render();
+  if(selectedRoom && !$('#drawer').hidden) openRoom(selectedRoom, true);
+});
 setInterval(timerTick, 1000);
