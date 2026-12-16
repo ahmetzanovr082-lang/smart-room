@@ -2156,7 +2156,7 @@ function isOffTopicQuery(text) {
   if (bannedPatterns.some(rx => rx.test(q))) return true;
 
   const domainKeywords = [
-    'энерг','квт','ватт','вт','тенге','тг','эконом','тариф','мощност','нагрузк','потер','перерасход','холост',
+    'энерг','квт','ватт','вт','тенге','тг','эконом','сэконом','сыканом','тариф','мощност','нагрузк','потер','перерасход','холост','деньг','денег',
     'кабинет','аудитор','корпус','этаж','кампус','класс','201','202','204','301','302','305','б-101','б-203','б-206','б-304','в-105','в-208','в-310',
     'пк','компьютер','монитор','свет','освещен','окн','двер','температур','климат','теплопотер','градус',
     'датчик','esp32','sct-013','sct013','bh1750','ds18b20','mc-38','mc38','геркон','реле','контроллер','телеметр',
@@ -2169,13 +2169,28 @@ function isOffTopicQuery(text) {
 function buildFullCampusPromptContext() {
   const s = state.settings;
   const tariff = Number(s.tariffKzt || 32.5);
+  const allSum = M.summary(state.rooms, s);
+  const all4hKzt = Math.round(allSum.idle * 4 * tariff);
+  const allMonthKzt = Math.round(all4hKzt * 22);
   const byB = ['A', 'B', 'C'].map(code => {
     const list = state.rooms.filter(r => (r.building || 'A') === code);
     const sum = M.summary(list, s);
-    const roomsStr = list.map(r => `${r.id}(${r.floor}эт, ПК ${r.computers.filter(Boolean).length}/${r.total}, свет ${r.light ? 'вкл' : 'выкл'}, ${r.online ? M.explainRoom(r, s).stateClass : 'S0_OFFLINE'}, экономия4ч ${Math.round(M.explainRoom(r, s).savingKzt4h)}₸)`).join('; ');
-    return `Корпус ${buildingLetterRu(code)}: ${list.length} каб., ${sum.total} ПК, нагрузка ${num(sum.kw, 2)} кВт, экономия4ч ${num(sum.idle * 4 * tariff, 0)} ₸ -> [${roomsStr}]`;
+    const k4 = Math.round(sum.idle * 4 * tariff);
+    const kM = Math.round(k4 * 22);
+    const roomsStr = list.map(r => {
+      const x = M.explainRoom(r, s);
+      const r4 = Math.round(x.savingKzt4h);
+      return `${r.id}(${r.floor}эт, ПК ${r.computers.filter(Boolean).length}/${r.total}, свет ${r.light ? 'вкл' : 'выкл'}, ${r.online ? x.stateClass : 'S0_OFFLINE'}, экономия 4ч=${r4}₸ / мес=${r4 * 22}₸)`;
+    }).join('; ');
+    return `Корпус ${buildingLetterRu(code)}: ${list.length} каб., ${sum.total} ПК, нагрузка ${num(sum.kw, 2)} кВт, экономия 4ч=${k4}₸, за месяц(22 дня)=${kM}₸ -> [${roomsStr}]`;
   });
-  return `Тариф ${tariff} ₸/кВт·ч, ПК=${s.pcWatts}Вт, свет=${s.lightWatts}Вт. Всего корпусов: 3 (А, Б, В), всего кабинетов: ${state.rooms.length}.\n` + byB.join('\n');
+  return (
+    `Тариф ${tariff} ₸/кВт·ч, ПК=${s.pcWatts}Вт, свет=${s.lightWatts}Вт. Активный выбранный фильтр на экране: ${getActiveBuildingObj().name}.\n` +
+    `ВСЕГО ПО ВСЕМ 3 КОРПУСАМ (А, Б, В): ${state.rooms.length} каб., ${allSum.total} ПК, текущая нагрузка ${num(allSum.kw, 2)} кВт, экономия за 4 ч=${num(allSum.idle * 4, 2)} кВт·ч (${all4hKzt} ₸), за месяц (22 уч. дня)=${allMonthKzt} ₸.\n` +
+    `Базовый годовой сценарий диплома (6 каб. корпуса А, 72 ПК, 250 дн., 3 ч/сут): 2 295 кВт·ч/год = 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 года).\n` +
+    `Важно: данные демонстрационные (синтетическая телеметрия Supabase), при S0_OFFLINE (каб. 305) экономия строго 0 ₸ по правилу NFR-2.\n` +
+    byB.join('\n')
+  );
 }
 
 async function callOptionalBrowserGemini(userText) {
@@ -2183,40 +2198,39 @@ async function callOptionalBrowserGemini(userText) {
   if (!key) return null;
   const sys =
     'Ты — специализированный ИИ-модуль системы «ЭнергоКампус» (СКУ им. М. Козыбаева). ' +
-    'Отвечай кратко, точно и по-русски ТОЛЬКО по данным кампуса, кабинетов, корпусов, этажей, датчиков и расчёту экономии. ' +
-    'Если просят сторонний код (например Python-скрипт) или левую тему — откажи: «Извините, это не моя работа. Я отвечаю только по системе ЭнергоКампус.»\n\n' +
+    'Отвечай кратко, точно, структурно и по-русски ТОЛЬКО на основе живых данных кампуса ниже (корпуса А/Б/В, кабинеты, этажи, 5 датчиков, расчёт экономии за 4 ч / месяц / год, XAI, S0_OFFLINE). ' +
+    'Используй именно те цифры, которые даны в контексте, не придумывай вымышленных значений. ' +
+    'Если просят сторонний код (Python-скрипт и т.п.) или левую тему — откажи: «Извините, это не моя работа. Я отвечаю только по системе ЭнергоКампус.»\n\n' +
     'ЖИВЫЕ ДАННЫЕ КАМПУСА:\n' + buildFullCampusPromptContext();
-  const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
   for (const m of models) {
-    try {
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(key)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: m, input: userText, system_instruction: sys })
-      });
-      if (resp.ok) {
-        const d = await resp.json();
-        const t = d?.outputs?.map(o => o?.text || '').join('\n').trim() || d?.output_text;
-        if (t) return { refused: false, title: `Google Gemini API (${m}) · Живые данные`, text: t };
-      }
-    } catch (e) {}
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
     try {
       const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl ? ctrl.signal : undefined,
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: sys }] },
           contents: [{ role: 'user', parts: [{ text: userText }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 500 }
+          generationConfig: { temperature: 0.2, maxOutputTokens: 600 }
         })
       });
-      if (!resp.ok) continue;
-      const data = await resp.json();
-      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (txt && txt.trim()) {
-        return { refused: false, title: `Google Gemini API (${m}) · Живые данные`, text: txt.trim() };
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) {
+        console.warn(`[Gemini Web API] ${m} HTTP ${resp.status}`);
+        continue;
       }
-    } catch (e) {}
+      const data = await resp.json();
+      const txt = (data?.candidates?.[0]?.content?.parts || []).map(p => p?.text || '').join('\n').trim();
+      if (txt) {
+        return { refused: false, title: `Google Gemini API (${m}) · Живые данные`, text: txt };
+      }
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      console.warn(`[Gemini Web API] ${m} error:`, e?.message || e);
+    }
   }
   return null;
 }
@@ -2240,18 +2254,76 @@ function evaluateWebAiPrompt(userText) {
   else if (/(корпус[аеуоы]?\s*[аa]|[аa]\s*корпус)/i.test(q)) targetCode = 'A';
   else if (/(все[хм]?\s*корпус|по\s*всем|во\s*всех|весь\s*кампус|по\s*всему\s*кампус|всего.*корпус|общ.*эконом)/i.test(q)) targetCode = 'ALL';
 
-  const targetBuildingObj = targetCode
-    ? (BUILDINGS_CATALOG.find(b => b.code === targetCode) || getActiveBuildingObj())
-    : getActiveBuildingObj();
+  const targetBuildingObj = targetCode === 'ALL'
+    ? { code: 'ALL', name: 'Все корпуса СКУ (А, Б, В)', short: 'Все корпуса' }
+    : (targetCode
+      ? (BUILDINGS_CATALOG.find(b => b.code === targetCode) || getActiveBuildingObj())
+      : getActiveBuildingObj());
   const roomsList = targetCode
     ? (targetCode === 'ALL' ? state.rooms : state.rooms.filter(r => (r.building || 'A') === targetCode))
     : activeRooms();
   const bObj = targetBuildingObj;
   const sum = M.summary(roomsList, s);
 
-  // 0. Вопрос про количество корпусов / кабинетов / этажей / ПК (например: "сколько кабинетов в Б корпусе?")
+  const asksMoneyOrSavings = /(сэконом|сыканом|эконом|тенге|\bтг\b|деньг|денег|за месяц|в месяц|за год|в год|сколько.*выходит|сколько.*вышло)/i.test(q);
+  const asksFormula = /(формул|метод|как.*счита|как.*рассчит|gbr|ridge|модел|xai|эконом.*происход)/i.test(q);
+
+  // 0. Пошаговый разбор экономии денег (за 4 ч / за месяц / за год) по КАЖДОМУ кабинету или ВСЕМ корпусам
+  if (asksMoneyOrSavings && !asksFormula && !/(305|offline|обрыв|nfr-2|равна 0|почему.*0)/i.test(q)) {
+    const asksMonth = /(месяц|мес\b)/i.test(q);
+    if (targetCode === 'ALL' || (!targetCode && activeBuilding === 'ALL')) {
+      const byBuildingLines = ['A', 'B', 'C'].map(code => {
+        const bRooms = state.rooms.filter(r => (r.building || 'A') === code);
+        const bSum = M.summary(bRooms, s);
+        const k4 = bSum.idle * 4 * tariff;
+        const kM = k4 * 22;
+        return asksMonth
+          ? `• Корпус ${buildingLetterRu(code)} (${bRooms.length} каб., ${bSum.total} ПК): ≈ ${num(kM, 0)} ₸/мес (${num(k4, 0)} ₸ за 4 ч · ${num(bSum.idle * 4, 2)} кВт·ч/сут)`
+          : `• Корпус ${buildingLetterRu(code)} (${bRooms.length} каб., ${bSum.total} ПК): ${num(bSum.idle * 4, 2)} кВт·ч → ${num(k4, 0)} ₸ за 4 ч (~${num(kM, 0)} ₸/мес)`;
+      }).join('\n');
+      const total4h = sum.idle * 4 * tariff;
+      const totalMonth = total4h * 22;
+      const totalKwhMonth = sum.idle * 4 * 22;
+      return {
+        refused: false,
+        title: asksMonth
+          ? `Экономия за месяц по всем корпусам (${roomsList.length} каб.)`
+          : `Экономия по всем корпусам СКУ (${roomsList.length} кабинетов)`,
+        text:
+          `Расчётный потенциал экономии по всем 3 корпусам (тариф ${num(tariff, 2)} ₸/кВт·ч, 22 учебных дня в месяц):\n${byBuildingLines}\n\n` +
+          `ИТОГО по всем 3 корпусам (${roomsList.length} каб., ${sum.total} ПК):\n` +
+          `• За месяц (22 уч. дня): ${num(totalKwhMonth, 1)} кВт·ч ≈ ${num(totalMonth, 0)} ₸\n` +
+          `• За 4 часа простоя в сутки: ${num(sum.idle * 4, 2)} кВт·ч ≈ ${num(total4h, 0)} ₸\n` +
+          `• Базовый годовой сценарий диплома (6 каб. корп. А, 250 дн.): 2 295 кВт·ч/год = 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 г.).`
+      };
+    }
+    const lines = roomsList.map(r => {
+      const x = M.explainRoom(r, s);
+      if (!r.online) return `• Каб. ${r.id} (${r.floor} эт.): 0 ₸ — обрыв связи (S0_OFFLINE, правило NFR-2)`;
+      const mKzt = x.savingKzt4h * 22;
+      const reason = x.saving4h > 0
+        ? `забыто ${r.computers.filter(Boolean).length} ПК${r.light ? ' + свет' : ''}`
+        : (r.occupied ? 'идёт занятие (норма)' : 'техника выключена (норма)');
+      return asksMonth
+        ? `• Каб. ${r.id} (${r.floor} эт.): ≈ ${num(mKzt, 0)} ₸/мес (${num(x.savingKzt4h, 0)} ₸ за 4 ч · ${reason})`
+        : `• Каб. ${r.id} (${r.floor} эт.): ${num(x.savingKzt4h, 0)} ₸ за 4 ч (~${num(mKzt, 0)} ₸/мес) · ${num(x.saving4h, 2)} кВт·ч (${reason})`;
+    }).join('\n');
+    const total4h = sum.idle * 4 * tariff;
+    return {
+      refused: false,
+      title: `Экономия денег по каждому кабинету · ${bObj.name}`,
+      text:
+        `Расчётный потенциал экономии (тариф ${num(tariff, 2)} ₸/кВт·ч, данные демонстрационного сценария):\n${lines}\n\n` +
+        `ИТОГО по объекту «${bObj.name}»:\n` +
+        `• За месяц (22 учебных дня): ≈ ${num(total4h * 22, 0)} ₸ (${num(sum.idle * 4 * 22, 1)} кВт·ч)\n` +
+        `• За 4 часа простоя: ${num(sum.idle * 4, 2)} кВт·ч ≈ ${num(total4h, 0)} ₸\n` +
+        `• По базовому годовому сценарию диплома (6 каб., 72 ПК, 250 дн., 3 ч/сут): 2 295 кВт·ч/год = 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 года).`
+    };
+  }
+
+  // 0.5. Вопрос про количество корпусов / кабинетов / этажей / ПК (например: "сколько кабинетов в Б корпусе?")
   const floorAsk = q.match(/на\s*(\d)\s*этаж/);
-  if (floorAsk || /(сколько.*кабинет|сколько.*аудитор|какие.*кабинет|сколько.*корпус|сколько.*пк|список.*кабинет)/i.test(q)) {
+  if (floorAsk || (!asksMoneyOrSavings && /(сколько.*кабинет|сколько.*аудитор|какие.*кабинет|сколько.*корпус|сколько.*пк|список.*кабинет)/i.test(q))) {
     const fl = floorAsk ? Number(floorAsk[1]) : null;
     const filtered = fl ? roomsList.filter(r => Number(r.floor) === fl) : roomsList;
     const fSum = M.summary(filtered, s);
@@ -2375,50 +2447,7 @@ function evaluateWebAiPrompt(userText) {
     };
   }
 
-  // 5.5. Пошаговый разбор экономии денег по КАЖДОМУ кабинету / всем корпусам (терпим к опечаткам: сыканомили, сэкономили, эконом)
-  if (/(кажд.*кабинет|по кабинетам|сколько.*(сэконом|сыканом|эконом|выходит|вышло|денег|тенге|тг)|по\s*всем\s*корпус|деньг|тенге|\bтг\b)/i.test(q)) {
-    if (targetCode === 'ALL') {
-      const byBuildingLines = ['A', 'B', 'C'].map(code => {
-        const bRooms = state.rooms.filter(r => (r.building || 'A') === code);
-        const bSum = M.summary(bRooms, s);
-        const k4 = bSum.idle * 4 * tariff;
-        return `• Корпус ${buildingLetterRu(code)} (${bRooms.length} каб., ${bSum.total} ПК): ${num(bSum.idle * 4, 2)} кВт·ч → ${num(k4, 0)} ₸ за 4 ч (~${num(k4 * 22, 0)} ₸/мес)`;
-      }).join('\n');
-      const total4h = sum.idle * 4 * tariff;
-      return {
-        refused: false,
-        title: `Экономия по всем корпусам СКУ (${roomsList.length} кабинетов)`,
-        text:
-          `Расчётный потенциал экономии по каждому корпусу (тариф ${num(tariff, 2)} ₸/кВт·ч):\n${byBuildingLines}\n\n` +
-          `ИТОГО по всем 3 корпусам (${roomsList.length} каб., ${sum.total} ПК):\n` +
-          `• За 4 часа простоя: ${num(sum.idle * 4, 2)} кВт·ч ≈ ${num(total4h, 0)} ₸\n` +
-          `• За месяц (22 уч. дня): ≈ ${num(total4h * 22, 0)} ₸\n` +
-          `• Базовый годовой сценарий диплома (6 каб. корп. А, 250 дн.): 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 г.).`
-      };
-    }
-    const lines = roomsList.map(r => {
-      const x = M.explainRoom(r, s);
-      if (!r.online) return `• Каб. ${r.id} (${r.floor} эт.): 0 ₸ — обрыв связи (S0_OFFLINE, правило NFR-2)`;
-      const mKzt = x.savingKzt4h * 22;
-      const reason = x.saving4h > 0
-        ? `забыто ${r.computers.filter(Boolean).length} ПК${r.light ? ' + свет' : ''}`
-        : (r.occupied ? 'идёт занятие (норма)' : 'техника выключена (норма)');
-      return `• Каб. ${r.id} (${r.floor} эт.): ${num(x.savingKzt4h, 0)} ₸ за 4 ч (~${num(mKzt, 0)} ₸/мес) · ${num(x.saving4h, 2)} кВт·ч (${reason})`;
-    }).join('\n');
-    const total4h = sum.idle * 4 * tariff;
-    return {
-      refused: false,
-      title: `Экономия денег по каждому кабинету · ${bObj.name}`,
-      text:
-        `Расчётный потенциал экономии (тариф ${num(tariff, 2)} ₸/кВт·ч, данные демонстрационного сценария):\n${lines}\n\n` +
-        `ИТОГО по объекту «${bObj.name}»:\n` +
-        `• За 4 часа простоя: ${num(sum.idle * 4, 2)} кВт·ч ≈ ${num(total4h, 0)} ₸\n` +
-        `• За месяц (22 учебных дня): ≈ ${num(total4h * 22, 0)} ₸\n` +
-        `• По базовому годовому сценарию диплома (6 каб., 72 ПК, 250 дн., 3 ч/сут): 2 295 кВт·ч/год = 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 года).`
-    };
-  }
-
-  // 6. Общая живая сводка кампуса / проблемные кабинеты / план обхода / сколько сэкономим
+  // 6. Общая живая сводка кампуса / проблемные кабинеты / план обхода
   const badRooms = roomsList.filter(r => r.online && M.alerts([r], s).length > 0);
   const offRooms = roomsList.filter(r => !r.online);
   const badLines = badRooms.length
@@ -2636,7 +2665,7 @@ function bindAiModule() {
   const box = $('#ai-chat-messages');
 
   if ($('#web-gemini-key-btn')) {
-    $('#web-gemini-key-btn').onclick = () => {
+    $('#web-gemini-key-btn').onclick = async () => {
       const cur = localStorage.getItem('ec_gemini_web_key') || '';
       const entered = prompt(
         'Введите ключ Google Gemini API (сохранится ТОЛЬКО локально в вашем браузере, на GitHub не отправляется).\nОставьте пустым, чтобы использовать встроенный офлайн-ИИ:',
@@ -2646,12 +2675,27 @@ function bindAiModule() {
       const cleanKey = entered.trim();
       if (cleanKey) {
         localStorage.setItem('ec_gemini_web_key', cleanKey);
-        toast('Gemini API ключ подключён локально в браузере!');
+        render();
+        toast('Проверяю подключение к Google Gemini API...');
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(cleanKey)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Ответь одним словом: ОК' }] }], generationConfig: { maxOutputTokens: 16 } })
+          });
+          if (r.ok) {
+            toast('✅ Google Gemini API подключён (gemini-3.5-flash-lite)!');
+          } else {
+            toast(`⚠️ Google API вернул HTTP ${r.status} — проверьте ключ (пока работает встроенный ИИ)`);
+          }
+        } catch (err) {
+          toast('⚠️ Не удалось достучаться до Google API — используется встроенный ИИ');
+        }
       } else {
         localStorage.removeItem('ec_gemini_web_key');
         toast('Ключ удалён — используется встроенный ИИ-модуль');
+        render();
       }
-      render();
     };
   }
 
