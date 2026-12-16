@@ -390,20 +390,48 @@ function promptSupabaseKey() {
 }
 
 let rtDebounceTimer = null;
+function getStateFingerprint() {
+  try {
+    return JSON.stringify({
+      t: state.settings.tariffKzt,
+      r: state.rooms.map(x => [x.id, x.floor, x.online, x.occupied, x.light, x.windows, x.door, x.temp, x.computers.filter(Boolean).length, x.recStatus])
+    });
+  } catch (e) { return ''; }
+}
+function isUserInteractingWithForm() {
+  const el = document.activeElement;
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return true;
+  const drawerEl = $('#drawer');
+  if (drawerEl && !drawerEl.hidden && !drawerEl.classList.contains('drawer--room')) return true;
+  return false;
+}
+function safeBackgroundRefresh(prevFp) {
+  const nextFp = getStateFingerprint();
+  if (prevFp && nextFp === prevFp) return; // ничего в БД не поменялось — не трогаем DOM вообще!
+  if (isUserInteractingWithForm()) return; // пользователь печатает или заполняет форму — не мешаем!
+  if (route === 'ai-module' || route === 'database' || route === 'telegram') return;
+  if (route === 'settings') {
+    refreshSettingsControllersList();
+  } else {
+    const sy = window.scrollY;
+    render();
+    window.scrollTo(0, sy);
+  }
+  if (selectedRoom && !$('#drawer').hidden && $('#drawer').classList.contains('drawer--room')) {
+    const dScroll = $('#drawer').scrollTop;
+    openRoom(selectedRoom, true);
+    $('#drawer').scrollTop = dScroll;
+  }
+}
+
 function scheduleLiveRealtimeRefresh() {
   clearTimeout(rtDebounceTimer);
   rtDebounceTimer = setTimeout(async () => {
+    const prevFp = getStateFingerprint();
     const ok = await syncFromSupabase(false);
     if (!ok) return;
-    if (route === 'settings') {
-      refreshSettingsControllersList();
-    } else if (route !== 'database' && route !== 'telegram') {
-      render();
-    }
-    if (selectedRoom && !$('#drawer').hidden) {
-      openRoom(selectedRoom, true);
-    }
-  }, 380);
+    safeBackgroundRefresh(prevFp);
+  }, 500);
 }
 
 function setupSupabaseRealtime() {
@@ -678,7 +706,7 @@ let state={
     metrics:{gbr_model:{MAE_kw:0.0413,RMSE_kw:0.1030,MAPE_active_pct:17.36,R2_score:0.9580},ridge_baseline:{MAE_kw:0.0615,RMSE_kw:0.1329,MAPE_active_pct:22.42,R2_score:0.9300}}
   }
 };
-let syncIntervalSec = 10;
+let syncIntervalSec = 20;
 let nextSyncCountdown = syncIntervalSec;
 let isSyncPaused = false;
 
@@ -726,10 +754,11 @@ function log(room,text,type='info'){
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>$('#toast').hidden=true,4000);}
 
 async function syncWithBackend(){
-  const ok=await syncFromSupabase(false);
-  if(ok){
-    if(route!=='database'&&route!=='settings'&&route!=='telegram')render();
-    if(selectedRoom&&!$('#drawer').hidden)openRoom(selectedRoom,true);
+  if (isUserInteractingWithForm() || route === 'ai-module') return;
+  const prevFp = getStateFingerprint();
+  const ok = await syncFromSupabase(false);
+  if (ok) {
+    safeBackgroundRefresh(prevFp);
   }
 }
 
@@ -2250,6 +2279,30 @@ function evaluateWebAiPrompt(userText) {
         `• DS18B20 (фактор x5) — цифровой датчик температуры (1-Wire, норма ${s.minTemp}–${s.maxTemp} °C).\n` +
         `• Герконы MC-38 (фактор x6) — магнитные датчики открытия окна и входной двери (предотвращают теплопотери).\n` +
         `Подробные паспорта всех датчиков приведены ниже на этой странице и в 3D-стенде («Настройки и датчики»).`
+    };
+  }
+
+  // 5.5. Пошаговый разбор экономии денег по КАЖДОМУ кабинету
+  if (/(кажд.*кабинет|по кабинетам|сколько.*сэконом.*денег|сколько.*тенге|сколько.*тг|деньг)/i.test(q)) {
+    const lines = roomsList.map(r => {
+      const x = M.explainRoom(r, s);
+      if (!r.online) return `• Каб. ${r.id} (${r.floor} эт.): 0 ₸ — обрыв связи (S0_OFFLINE, правило NFR-2)`;
+      const mKzt = x.savingKzt4h * 22;
+      const reason = x.saving4h > 0
+        ? `забыто ${r.computers.filter(Boolean).length} ПК${r.light ? ' + свет' : ''}`
+        : (r.occupied ? 'идёт занятие (норма)' : 'техника выключена (норма)');
+      return `• Каб. ${r.id} (${r.floor} эт.): ${num(x.savingKzt4h, 0)} ₸ за 4 ч (~${num(mKzt, 0)} ₸/мес) · ${num(x.saving4h, 2)} кВт·ч (${reason})`;
+    }).join('\n');
+    const total4h = sum.idle * 4 * tariff;
+    return {
+      refused: false,
+      title: `Экономия денег по каждому кабинету · ${bObj.name}`,
+      text:
+        `Расчётный потенциал экономии (тариф ${num(tariff, 2)} ₸/кВт·ч, данные демонстрационного сценария):\n${lines}\n\n` +
+        `ИТОГО по объекту «${bObj.name}»:\n` +
+        `• За 4 часа простоя: ${num(sum.idle * 4, 2)} кВт·ч ≈ ${num(total4h, 0)} ₸\n` +
+        `• За месяц (22 учебных дня): ≈ ${num(total4h * 22, 0)} ₸\n` +
+        `• По базовому годовому сценарию диплома (6 каб., 72 ПК, 250 дн., 3 ч/сут): 2 295 кВт·ч/год = 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 года).`
     };
   }
 
