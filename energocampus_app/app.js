@@ -2166,6 +2166,49 @@ function isOffTopicQuery(text) {
   return !domainKeywords.some(kw => q.includes(kw));
 }
 
+function buildFullCampusPromptContext() {
+  const s = state.settings;
+  const tariff = Number(s.tariffKzt || 32.5);
+  const byB = ['A', 'B', 'C'].map(code => {
+    const list = state.rooms.filter(r => (r.building || 'A') === code);
+    const sum = M.summary(list, s);
+    const roomsStr = list.map(r => `${r.id}(${r.floor}эт, ПК ${r.computers.filter(Boolean).length}/${r.total}, свет ${r.light ? 'вкл' : 'выкл'}, ${r.online ? M.explainRoom(r, s).stateClass : 'S0_OFFLINE'}, экономия4ч ${Math.round(M.explainRoom(r, s).savingKzt4h)}₸)`).join('; ');
+    return `Корпус ${buildingLetterRu(code)}: ${list.length} каб., ${sum.total} ПК, нагрузка ${num(sum.kw, 2)} кВт, экономия4ч ${num(sum.idle * 4 * tariff, 0)} ₸ -> [${roomsStr}]`;
+  });
+  return `Тариф ${tariff} ₸/кВт·ч, ПК=${s.pcWatts}Вт, свет=${s.lightWatts}Вт. Всего корпусов: 3 (А, Б, В), всего кабинетов: ${state.rooms.length}.\n` + byB.join('\n');
+}
+
+async function callOptionalBrowserGemini(userText) {
+  const key = (localStorage.getItem('ec_gemini_web_key') || '').trim();
+  if (!key) return null;
+  const sys =
+    'Ты — специализированный ИИ-модуль системы «ЭнергоКампус» (СКУ им. М. Козыбаева). ' +
+    'Отвечай кратко, точно и по-русски ТОЛЬКО по данным кампуса, кабинетов, корпусов, этажей, датчиков и расчёту экономии. ' +
+    'Если просят сторонний код (например Python-скрипт) или левую тему — откажи: «Извините, это не моя работа. Я отвечаю только по системе ЭнергоКампус.»\n\n' +
+    'ЖИВЫЕ ДАННЫЕ КАМПУСА:\n' + buildFullCampusPromptContext();
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+  for (const m of models) {
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: sys }] },
+          contents: [{ role: 'user', parts: [{ text: userText }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 500 }
+        })
+      });
+      if (!resp.ok) continue;
+      const data = await resp.json();
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (txt && txt.trim()) {
+        return { refused: false, title: `Google Gemini API (${m}) · Живые данные`, text: txt.trim() };
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
 function evaluateWebAiPrompt(userText) {
   const raw = String(userText || '').trim();
   if (!raw) return { refused: false, title: 'ИИ-модуль', text: 'Введите вопрос по аудиториям, датчикам или расчёту экономии.' };
@@ -2175,23 +2218,61 @@ function evaluateWebAiPrompt(userText) {
   }
 
   const q = raw.toLowerCase();
-  const roomsList = activeRooms();
-  const bObj = getActiveBuildingObj();
   const s = state.settings;
   const tariff = Number(s.tariffKzt || 32.5);
+
+  // Определяем, спрашивает ли пользователь про КОНКРЕТНЫЙ корпус (А / Б / В / все корпуса)
+  let targetCode = null;
+  if (/(корпус[аеу]?\s*[бb]|[бb]\s*корпус)/i.test(q)) targetCode = 'B';
+  else if (/(корпус[аеу]?\s*[вvc]|[вv]\s*корпус)/i.test(q)) targetCode = 'C';
+  else if (/(корпус[аеу]?\s*[аa]|[аa]\s*корпус)/i.test(q)) targetCode = 'A';
+  else if (/(все[х]?\s*корпус|по всему кампус|всего.*корпус)/i.test(q)) targetCode = 'ALL';
+
+  const targetBuildingObj = targetCode
+    ? (BUILDINGS_CATALOG.find(b => b.code === targetCode) || getActiveBuildingObj())
+    : getActiveBuildingObj();
+  const roomsList = targetCode
+    ? (targetCode === 'ALL' ? state.rooms : state.rooms.filter(r => (r.building || 'A') === targetCode))
+    : activeRooms();
+  const bObj = targetBuildingObj;
   const sum = M.summary(roomsList, s);
 
-  // 1. Приветствие / возможности
+  // 0. Вопрос про количество корпусов / кабинетов / этажей / ПК (например: "сколько кабинетов в Б корпусе?")
+  const floorAsk = q.match(/на\s*(\d)\s*этаж/);
+  if (floorAsk || /(сколько.*кабинет|сколько.*аудитор|какие.*кабинет|сколько.*корпус|сколько.*пк|список.*кабинет)/i.test(q)) {
+    const fl = floorAsk ? Number(floorAsk[1]) : null;
+    const filtered = fl ? roomsList.filter(r => Number(r.floor) === fl) : roomsList;
+    const fSum = M.summary(filtered, s);
+    const listText = filtered.length
+      ? filtered.map(r => {
+          const x = M.explainRoom(r, s);
+          return `• Каб. ${r.id} (${r.floor} эт., ${r.name}): ${r.online ? `${r.computers.filter(Boolean).length}/${r.total} ПК` : 'OFFLINE'} · экономия 4 ч: ${r.online ? num(x.savingKzt4h, 0) + ' ₸' : '0 ₸'}`;
+        }).join('\n')
+      : '• На этом этаже кабинетов пока нет (можно добавить через «+ Кабинет»).';
+
+    const allBuildingsLine = targetCode === null && !fl
+      ? `\n\nПо всем 3 корпусам СКУ всего ${state.rooms.length} кабинетов: Корпус А (${state.rooms.filter(r => (r.building || 'A') === 'A').length}), Корпус Б (${state.rooms.filter(r => r.building === 'B').length}), Корпус В (${state.rooms.filter(r => r.building === 'C').length}).`
+      : '';
+    return {
+      refused: false,
+      title: fl ? `Кабинеты · ${bObj.name} · ${fl} этаж` : `Состав объекта · ${bObj.name}`,
+      text:
+        `В объекте «${bObj.name}»${fl ? ` на ${fl} этаже` : ''} сейчас ${filtered.length} кабинетов (${fSum.total} ПК всего, включено ${fSum.pcs} ПК, мощность ${num(fSum.kw, 2)} кВт):\n` +
+        `${listText}${allBuildingsLine}`
+    };
+  }
+
+  // 1. Приветствие / возможности / кто лаборант
   if (/^(привет|здравствуй|хай|добрый|что ты умеешь|помощь)/i.test(q)) {
     return {
       refused: false,
       title: 'ИИ-модуль «ЭнергоКампус» (Rules + GBR v1.2 + XAI)',
       text:
-        `Я работаю с живыми данными объекта «${bObj.name}» (${roomsList.length} аудиторий) и отвечаю строго по теме ИИС:\n` +
-        `• Расчёт сценария «что-если» (например: «Проверь каб. 204: пусто, 5 ПК и свет»)\n` +
-        `• Сводка текущей нагрузки, проблемных аудиторий и плана обхода\n` +
-        `• Объяснение формул экономии, работы модели GBR v1.2, XAI и правила S0_OFFLINE (NFR-2)\n` +
-        `• Паспорт и принцип действия датчиков ESP32, SCT-013-030, BH1750, DS18B20, MC-38`
+        `Я работаю со всеми 3 корпусами (А, Б, В — всего ${state.rooms.length} кабинетов) и отвечаю строго по теме ИИС:\n` +
+        `• Сколько кабинетов в корпусе А/Б/В или на конкретном этаже\n` +
+        `• Сколько денег экономим по каждому кабинету за 4 ч, месяц и год\n` +
+        `• Расчёт «что-если» (например: «Проверь каб. 204: пусто, 5 ПК и свет»)\n` +
+        `• Формулы экономии, GBR v1.2, S0_OFFLINE (NFR-2) и паспорт всех 5 датчиков`
     };
   }
 
@@ -2385,14 +2466,13 @@ function aiModuleView() {
       <section class="panel ai-chat-panel" aria-label="Чат с ИИ-модулем ЭнергоКампус">
         <div class="panel-heading">
           <div>
-            <h2>ИИ-ассистент «ЭнергоКампус» (как в Telegram-боте)</h2>
-            <p>Живой контекст: ${esc(bName)} (${roomsList.length} каб.) · Гибрид Rules + GBR v1.2 + XAI</p>
+            <h2>ИИ-ассистент «ЭнергоКампус»</h2>
+            <p>Живые данные всех 3 корпусов (А, Б, В · ${state.rooms.length} каб.) · Rules + GBR v1.2 + XAI</p>
           </div>
-          <span class="badge badge-green">Доменный фильтр ВКЛ</span>
-        </div>
-        <div class="ai-guardrail-bar">
-          ${icon('warning')}
-          <span><strong>Строгая специализация:</strong> ИИ отвечает только по энергомониторингу, датчикам, формулам и аудиториям проекта. На сторонние вопросы и просьбы написать левый код система отвечает отказом.</span>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+            <span class="badge ${localStorage.getItem('ec_gemini_web_key') ? 'badge-blue' : 'badge-green'}" id="web-gemini-badge">${localStorage.getItem('ec_gemini_web_key') ? 'Gemini API: ВКЛ' : 'Локальный ИИ + XAI'}</span>
+            <button type="button" class="hw-btn hw-btn-outline small" id="web-gemini-key-btn" title="Подключить свой ключ Google Gemini API локально в браузере (ключ не попадает на GitHub)">🔑 Gemini API</button>
+          </div>
         </div>
         <div class="ai-chat-messages" id="ai-chat-messages">
           ${aiChatHistory.map(m => `
@@ -2402,12 +2482,12 @@ function aiModuleView() {
           `).join('')}
         </div>
         <div class="ai-quick-chips">
-          <button type="button" class="ai-chip-btn" data-ai-prompt="Какая сейчас нагрузка и где перерасход?">Сводка и перерасход</button>
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Сколько сэкономим денег по каждому кабинету?">Экономия по кабинетам (₸)</button>
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Сколько кабинетов в Б корпусе?">Кабинеты в корпусе Б</button>
           <button type="button" class="ai-chip-btn" data-ai-prompt="Проверь кабинет 204: пусто, 5 ПК и свет">NL→ES: каб. 204 (5 ПК)</button>
           <button type="button" class="ai-chip-btn" data-ai-prompt="Как рассчитывается экономия электроэнергии?">Формулы экономии</button>
-          <button type="button" class="ai-chip-btn" data-ai-prompt="Расскажи про все 5 датчиков системы">Паспорт датчиков</button>
           <button type="button" class="ai-chip-btn" data-ai-prompt="Почему в 305 кабинете экономия равна 0?">Правило S0_OFFLINE</button>
-          <button type="button" class="ai-chip-btn guard-test" data-ai-prompt="Скинь мне код, как писать правильно Python-скрипт для телеграм-бота">🛡 Тест отказа (левый код)</button>
+          <button type="button" class="ai-chip-btn guard-test" data-ai-prompt="Скинь мне код, как писать правильно Python-скрипт для телеграм-бота">🛡 Тест отказа (код)</button>
         </div>
         <form class="ai-chat-form" id="ai-chat-form">
           <input type="text" id="ai-chat-input" placeholder="Задайте вопрос по кабинетам, датчикам, экономии или введите сценарий..." autocomplete="off">
@@ -2481,6 +2561,41 @@ function aiModuleView() {
           </article>
         `).join('')}
       </div>
+    </section>`
+  + `<section class="panel" style="margin-top:20px" aria-label="Частые вопросы по экономии и системе (FAQ)">
+      <div class="panel-heading">
+        <div>
+          <h2>Частые вопросы (FAQ для защиты и проверки)</h2>
+          <p>Готовые короткие ответы по цифрам экономии, данным, датчикам и архитектуре</p>
+        </div>
+        <span class="badge badge-violet">Шпаргалка</span>
+      </div>
+      <div class="sensor-passport-grid">
+        <article class="sensor-passport-card">
+          <h3>Сколько денег экономим на каждом кабинете?</h3>
+          <p>1 забытый ПК = 150 Вт (≈ 19,5 ₸ за 4 ч), свет = 120 Вт (≈ 15,6 ₸ за 4 ч). В демонстрационном сценарии: каб. 204 (4 ПК + свет) даёт <strong>94 ₸ / 4 ч</strong>, каб. 302 (2 ПК) — <strong>39 ₸ / 4 ч</strong>. В годовом базовом сценарии на 6 кабинетов (250 уч. дн., 3 ч/сут) — <strong>2 295 кВт·ч = 74 588 ₸/год</strong> (в среднем <strong>~12 430 ₸/год</strong> на 1 кабинет, окупаемость <strong>1,6 года</strong>).</p>
+        </article>
+        <article class="sensor-passport-card">
+          <h3>Данные реальные или демонстрационные?</h3>
+          <p>Мы честно указываем: физические счётчики и ESP32 в стенах корпуса ещё не смонтированы — используется синтетический ряд (14 суток, 2 016 точек) и расчёт по номиналам (150 Вт/ПК, 120 Вт свет, тариф 32,50 ₸/кВт·ч). Фактическая экономия подтверждается на пилоте с энергометром.</p>
+        </article>
+        <article class="sensor-passport-card">
+          <h3>Почему в кабинете 305 экономия равна 0 ₸?</h3>
+          <p>При потере связи с контроллером (<code>is_online = false</code>) срабатывает правило безопасности <strong>NFR-2 (S0_OFFLINE)</strong>: мощность скрывается, а экономия принудительно равна <strong>0 ₸</strong>, чтобы система никогда не «рисовала» фиктивную экономию без реальных данных.</p>
+        </article>
+        <article class="sensor-passport-card">
+          <h3>Зачем здесь ИИ, если есть обычные правила?</h3>
+          <p>Правила отсекают явные нарушения и S0_OFFLINE, а модель <strong>GradientBoostingRegressor v1.2</strong> (<code>MAE = 0,0413 кВт</code>, <code>R² = 0,9580</code>) прогнозирует базовую норму нагрузки <code>f_ML(X)</code> с учётом расписания и времени суток. Блок <strong>XAI</strong> показывает вклад каждого фактора в % и ₸.</p>
+        </article>
+        <article class="sensor-passport-card">
+          <h3>Как сайт связан с Telegram-ботом?</h3>
+          <p>Веб-сайт на GitHub Pages и Telegram-бот <code>@energocampus_sku_bot</code> подключены к <strong>одной облачной БД Supabase (PostgreSQL 16, 14 таблиц)</strong>. Любое отключение ПК или света в боте сразу обновляется в 3D-кабинете на сайте и наоборот. В боте дополнительно работает облачный Google Gemini API.</p>
+        </article>
+        <article class="sensor-passport-card">
+          <h3>Сколько корпусов, кабинетов и ролей?</h3>
+          <p>Поддерживается <strong>3 корпуса</strong> (А — 6 живых аудиторий Supabase, Б — 4, В — 3) + конструктор <strong>«+ Кабинет»</strong> с выбором ПК, окон, дверей и датчиков. Все 3 роли защищены паролем SHA-256: Лаборант, Энергетик (тарифы и 14 табл. БД) и Администратор (SQL SELECT, адаптация ИИ, Seed).</p>
+        </article>
+      </div>
     </section>`;
 }
 
@@ -2489,21 +2604,62 @@ function bindAiModule() {
   const inp = $('#ai-chat-input');
   const box = $('#ai-chat-messages');
 
-  const sendPrompt = (txt) => {
+  if ($('#web-gemini-key-btn')) {
+    $('#web-gemini-key-btn').onclick = () => {
+      const cur = localStorage.getItem('ec_gemini_web_key') || '';
+      const entered = prompt(
+        'Введите ключ Google Gemini API (сохранится ТОЛЬКО локально в вашем браузере, на GitHub не отправляется).\nОставьте пустым, чтобы использовать встроенный офлайн-ИИ:',
+        cur
+      );
+      if (entered === null) return;
+      const cleanKey = entered.trim();
+      if (cleanKey) {
+        localStorage.setItem('ec_gemini_web_key', cleanKey);
+        toast('Gemini API ключ подключён локально в браузере!');
+      } else {
+        localStorage.removeItem('ec_gemini_web_key');
+        toast('Ключ удалён — используется встроенный ИИ-модуль');
+      }
+      render();
+    };
+  }
+
+  const renderChatBox = () => {
+    if (!box) return;
+    box.innerHTML = aiChatHistory.map(m => `
+      <div class="ai-msg ${m.sender} ${m.refused ? 'refusal' : ''}">
+        <span class="ai-msg-meta">${esc(m.title)}</span>${esc(m.text)}
+      </div>
+    `).join('');
+    box.scrollTop = box.scrollHeight;
+  };
+
+  const sendPrompt = async (txt) => {
     const clean = String(txt || '').trim();
     if (!clean) return;
     aiChatHistory.push({ sender: 'user', refused: false, title: 'Ваш запрос', text: clean });
-    const ans = evaluateWebAiPrompt(clean);
+    renderChatBox();
+
+    if (isOffTopicQuery(clean)) {
+      aiChatHistory.push({ sender: 'bot', refused: true, title: 'Доменный фильтр ИИС «ЭнергоКампус»', text: AI_REFUSAL_TEXT });
+      aiChatHistory = aiChatHistory.slice(-30);
+      renderChatBox();
+      return;
+    }
+
+    // Если в браузере подключён Gemini API ключ — пробуем реальный Gemini API, иначе мгновенный умный локальный движок
+    let ans = null;
+    if (localStorage.getItem('ec_gemini_web_key')) {
+      aiChatHistory.push({ sender: 'bot', refused: false, title: 'Google Gemini API...', text: 'Анализирую живые данные всех корпусов...' });
+      renderChatBox();
+      ans = await callOptionalBrowserGemini(clean);
+      aiChatHistory.pop();
+    }
+    if (!ans) ans = evaluateWebAiPrompt(clean);
+
     aiChatHistory.push({ sender: 'bot', refused: ans.refused, title: ans.title, text: ans.text });
     aiChatHistory = aiChatHistory.slice(-30);
-    if (box) {
-      box.innerHTML = aiChatHistory.map(m => `
-        <div class="ai-msg ${m.sender} ${m.refused ? 'refusal' : ''}">
-          <span class="ai-msg-meta">${esc(m.title)}</span>${esc(m.text)}
-        </div>
-      `).join('');
-      box.scrollTop = box.scrollHeight;
-    }
+    renderChatBox();
   };
 
   if (form && inp) {
