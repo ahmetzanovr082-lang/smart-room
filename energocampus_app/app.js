@@ -2267,9 +2267,10 @@ function evaluateWebAiPrompt(userText) {
 
   const asksMoneyOrSavings = /(сэконом|сыканом|эконом|тенге|\bтг\b|деньг|денег|за месяц|в месяц|за год|в год|сколько.*выходит|сколько.*вышло)/i.test(q);
   const asksFormula = /(формул|метод|как.*счита|как.*рассчит|gbr|ridge|модел|xai|эконом.*происход)/i.test(q);
+  const hasSpecificRoomSim = /\b(201|202|204|301|302|305|Б-101|Б-203|Б-206|Б-304|В-105|В-208|В-310)\b/i.test(raw) && /(\d{1,2}\s*(пк|комп)|проверь|посчитай|пуст)/i.test(q);
 
   // 0. Пошаговый разбор экономии денег (за 4 ч / за месяц / за год) по КАЖДОМУ кабинету или ВСЕМ корпусам
-  if (asksMoneyOrSavings && !asksFormula && !/(305|offline|обрыв|nfr-2|равна 0|почему.*0)/i.test(q)) {
+  if (asksMoneyOrSavings && !asksFormula && !hasSpecificRoomSim && !/(305|offline|обрыв|nfr-2|равна 0|почему.*0)/i.test(q)) {
     const asksMonth = /(месяц|мес\b)/i.test(q);
     if (targetCode === 'ALL' || (!targetCode && activeBuilding === 'ALL')) {
       const byBuildingLines = ['A', 'B', 'C'].map(code => {
