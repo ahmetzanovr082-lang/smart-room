@@ -27,16 +27,25 @@ from .es_client import BackendAPIError, BackendUnavailableError, EnergoCampusESC
 from .gemini_bridge import STATE_LABELS_RU, GeminiESBridge, format_nl_to_es_response
 
 BTN_OVERVIEW = "📊 Обзор кампуса"
+BTN_BUILDINGS = "🏢 Корпуса (А · Б · В)"
 BTN_ROOMS = "🏫 Кабинеты"
 BTN_ALERTS = "⚠️ Тревоги и рекомендации"
 BTN_SIMULATOR = "🎛 Симулятор датчиков"
+BTN_ABOUT = "ℹ️ О программе и тарифах"
 BTN_AI_EXAMPLES = "🤖 Примеры вопросов ИИ"
 
+BUILDING_LABELS = {
+    "ALL": "Все корпуса СКУ (А, Б, В)",
+    "A": "Учебный корпус А (Supabase Live)",
+    "B": "Учебный корпус Б",
+    "C": "Учебный корпус В",
+}
+
 DEMO_PROMPTS: Dict[str, str] = {
-    "1": "В 204 кабинете пары нет, включено 6 ПК и свет, температура 23.5 — сколько мы теряем?",
-    "2": "Сымитируй в 302 кабинете открытое окно, 3 включенных ПК и температуру 16.2 градуса",
-    "3": "Какие кабинеты сейчас проблемные и с какого кабинета дежурному лаборанту начать обход?",
-    "4": "Почему в 305 кабинете экономия равна 0 при обрыве связи и как снизить холостые траты электроэнергии в вузе?",
+    "1": "Сколько мы сэкономили за месяц по всем корпусам?",
+    "2": "Какие датчики у нас стоят в кабинетах и как рассчитывается экономия?",
+    "3": "В 204 кабинете пары нет, включено 6 ПК и свет, температура 23.5 — сколько мы теряем?",
+    "4": "Сколько кабинетов в Б корпусе и какие из них проблемные?",
 }
 
 SCENARIO_CATALOG: List[tuple[str, str]] = [
@@ -54,18 +63,59 @@ def build_main_reply_keyboard() -> ReplyKeyboardMarkup:
     """Формирует постоянную Reply-клавиатуру экспертной системы внизу экрана."""
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=BTN_OVERVIEW), KeyboardButton(text=BTN_ROOMS)],
-            [KeyboardButton(text=BTN_ALERTS), KeyboardButton(text=BTN_SIMULATOR)],
+            [KeyboardButton(text=BTN_OVERVIEW), KeyboardButton(text=BTN_BUILDINGS)],
+            [KeyboardButton(text=BTN_ROOMS), KeyboardButton(text=BTN_ALERTS)],
+            [KeyboardButton(text=BTN_SIMULATOR), KeyboardButton(text=BTN_ABOUT)],
             [KeyboardButton(text=BTN_AI_EXAMPLES)],
         ],
         resize_keyboard=True,
-        input_field_placeholder="Напишите вопрос или ситуацию на русском языке...",
+        input_field_placeholder="Спросите ИИ по корпусам, датчикам, тарифам или экономии...",
     )
 
 
-def build_rooms_inline_keyboard(rooms: List[Dict[str, Any]]) -> InlineKeyboardMarkup:
-    """Формирует сетку из 6 кнопок учебных аудиторий со значками их текущего статуса."""
-    rows: List[List[InlineKeyboardButton]] = []
+def build_buildings_keyboard(active_b: str = "ALL") -> InlineKeyboardMarkup:
+    def _lbl(code: str, txt: str) -> str:
+        return f"✅ {txt}" if active_b == code else txt
+
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=_lbl("A", "🏛 Корпус А (6 каб.)"), callback_data="b_set:A"),
+                InlineKeyboardButton(text=_lbl("B", "🏛 Корпус Б (4 каб.)"), callback_data="b_set:B"),
+            ],
+            [
+                InlineKeyboardButton(text=_lbl("C", "🏛 Корпус В (3 каб.)"), callback_data="b_set:C"),
+                InlineKeyboardButton(text=_lbl("ALL", "🌐 Все корпуса (13)"), callback_data="b_set:ALL"),
+            ],
+        ]
+    )
+
+
+def build_rooms_inline_keyboard(
+    rooms: List[Dict[str, Any]],
+    active_b: str = "ALL",
+    active_floor: str = "ALL",
+) -> InlineKeyboardMarkup:
+    """Формирует фильтры по корпусам/этажам и сетку кнопок аудиторий."""
+    rows: List[List[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(text=("✅ А" if active_b == "A" else "Корп. А"), callback_data="rf:A:ALL"),
+            InlineKeyboardButton(text=("✅ Б" if active_b == "B" else "Корп. Б"), callback_data="rf:B:ALL"),
+            InlineKeyboardButton(text=("✅ В" if active_b == "C" else "Корп. В"), callback_data="rf:C:ALL"),
+            InlineKeyboardButton(text=("✅ Все" if active_b == "ALL" else "Все"), callback_data="rf:ALL:ALL"),
+        ],
+        [
+            InlineKeyboardButton(text=("✅ Все эт." if active_floor == "ALL" else "Все эт."), callback_data=f"rf:{active_b}:ALL"),
+            InlineKeyboardButton(text=("✅ 1 эт." if active_floor == "1" else "1 эт."), callback_data=f"rf:{active_b}:1"),
+            InlineKeyboardButton(text=("✅ 2 эт." if active_floor == "2" else "2 эт."), callback_data=f"rf:{active_b}:2"),
+            InlineKeyboardButton(text=("✅ 3 эт." if active_floor == "3" else "3 эт."), callback_data=f"rf:{active_b}:3"),
+        ],
+    ]
+    filtered = [
+        r for r in rooms
+        if (active_b == "ALL" or str(r.get("building") or "A") == active_b)
+        and (active_floor == "ALL" or str(r.get("floor", "")) == active_floor)
+    ]
     current_row: List[InlineKeyboardButton] = []
     icon_map = {
         "S1_OCCUPIED": "🟢",
@@ -73,7 +123,7 @@ def build_rooms_inline_keyboard(rooms: List[Dict[str, Any]]) -> InlineKeyboardMa
         "S3_EXCESS": "🟠",
         "S0_OFFLINE": "⚪",
     }
-    for r in rooms:
+    for r in filtered:
         rid = str(r.get("id", ""))
         st = str(r.get("state_class", "S2_IDLE"))
         icon = icon_map.get(st, "🔹")
@@ -94,6 +144,15 @@ def build_rooms_inline_keyboard(rooms: List[Dict[str, Any]]) -> InlineKeyboardMa
 def build_single_room_keyboard(room_id: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [
+                InlineKeyboardButton(text="💡 Свет вкл/выкл", callback_data=f"room_act:{room_id}:light"),
+                InlineKeyboardButton(text="💻 Выкл все ПК", callback_data=f"room_act:{room_id}:pcs_off"),
+                InlineKeyboardButton(text="➕ +2 ПК", callback_data=f"room_act:{room_id}:pcs_add2"),
+            ],
+            [
+                InlineKeyboardButton(text="🪟 Окно откр/закр", callback_data=f"room_act:{room_id}:window"),
+                InlineKeyboardButton(text="📡 Связь ON/OFF", callback_data=f"room_act:{room_id}:online"),
+            ],
             [
                 InlineKeyboardButton(
                     text="🔄 Переоценить через ИИ-ядро (EnergoAIEngine)",
@@ -157,25 +216,25 @@ def build_ai_examples_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="1️⃣ Расчёт потерь в каб. 204 (NL → JSON → ЭС)",
+                    text="1️⃣ Экономия за месяц по всем корпусам (А, Б, В)",
                     callback_data="ai_demo:1",
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text="2️⃣ Имитация окна и ПК в каб. 302 (NL → БД)",
+                    text="2️⃣ Какие 5 датчиков стоят и формулы расчёта",
                     callback_data="ai_demo:2",
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text="3️⃣ План обхода проблемных аудиторий (AI Q&A)",
+                    text="3️⃣ Расчёт потерь в каб. 204 (NL → JSON → ЭС)",
                     callback_data="ai_demo:3",
                 )
             ],
             [
                 InlineKeyboardButton(
-                    text="4️⃣ Почему в 305 экономия = 0 и советы (AI Q&A)",
+                    text="4️⃣ Кабинеты и перерасход в корпусе Б",
                     callback_data="ai_demo:4",
                 )
             ],
@@ -183,11 +242,13 @@ def build_ai_examples_keyboard() -> InlineKeyboardMarkup:
     )
 
 
-def format_campus_overview(state_data: Dict[str, Any]) -> str:
-    rooms = state_data.get("rooms", [])
+def format_campus_overview(state_data: Dict[str, Any], building_code: str = "ALL") -> str:
+    all_rooms = state_data.get("rooms", [])
+    rooms = all_rooms if building_code == "ALL" else [r for r in all_rooms if str(r.get("building") or "A") == building_code]
     settings = state_data.get("settings", {})
     recs = state_data.get("recommendations", [])
     model_info = state_data.get("model_info", {})
+    tariff = float(settings.get("tariffKzt", 32.5))
 
     total_power_kw = sum(float(r.get("power_kw", 0.0)) for r in rooms if r.get("online"))
     total_pcs_on = sum(int(r.get("pcs", 0)) for r in rooms if r.get("online"))
@@ -196,29 +257,100 @@ def format_campus_overview(state_data: Dict[str, Any]) -> str:
     sav_1h = sum(float(r.get("saving_kwh_1h", 0.0)) for r in rooms)
     sav_4h = sum(float(r.get("saving_kwh_4h", 0.0)) for r in rooms)
     sav_kzt = sum(float(r.get("saving_kzt_4h", 0.0)) for r in rooms)
+    sav_month_kzt = sav_kzt * 22.0
 
     excess_rooms = [r["id"] for r in rooms if r.get("state_class") == "S3_EXCESS"]
     offline_rooms = [r["id"] for r in rooms if not r.get("online") or r.get("state_class") == "S0_OFFLINE"]
     active_recs = [rc for rc in recs if rc.get("status") in ("new", "accepted")]
+    b_title = BUILDING_LABELS.get(building_code, "Все корпуса СКУ")
 
     lines = [
-        "📊 <b>Сводка по учебному корпусу А (ИИС «ЭнергоКампус»)</b>",
+        f"📊 <b>Сводка: {html.escape(b_title)}</b>",
         "",
         f"🔌 <b>Суммарная мощность:</b> <code>{total_power_kw:.2f} кВт</code>",
         f"💻 <b>Активные ПК:</b> <code>{total_pcs_on} из {total_pcs_cap}</code>",
         f"📡 <b>Контроллеры ESP32 на связи:</b> <code>{online_cnt} из {len(rooms)}</code>",
-        f"💵 <b>Действующий тариф:</b> <code>{settings.get('tariffKzt', 32.5):.2f} тг/(кВт·ч)</code>",
+        f"💵 <b>Действующий тариф:</b> <code>{tariff:.2f} ₸/(кВт·ч)</code>",
         "",
         "💰 <b>Потенциал экономии электроэнергии:</b>",
         f"• За 1 час: <b>{sav_1h:.2f} кВт·ч/ч</b>",
-        f"• За 4 часа: <b>{sav_4h:.2f} кВт·ч</b> (<b>{sav_kzt:.2f} тенге</b>)",
+        f"• За 4 часа: <b>{sav_4h:.2f} кВт·ч</b> (<b>{sav_kzt:.0f} ₸</b>)",
+        f"• За месяц (22 уч. дня): <b>≈ {sav_month_kzt:,.0f} ₸</b>".replace(",", " "),
         "",
         f"🟠 <b>Перерасход (S3_EXCESS):</b> {', '.join('каб. ' + x for x in excess_rooms) if excess_rooms else 'нет'}",
         f"⚪ <b>Нет связи (S0_OFFLINE):</b> {', '.join('каб. ' + x for x in offline_rooms) if offline_rooms else 'нет'}",
-        f"⚠️ <b>Активных рекомендаций лаборанту:</b> <code>{len(active_recs)}</code>",
+        f"⚠️ <b>Активных рекомендаций (Supabase):</b> <code>{len(active_recs)}</code>",
         f"🧠 <b>Модель ИИ:</b> <code>{html.escape(str(model_info.get('version_tag', 'v1.2-gbr')))}</code>",
     ]
     return "\n".join(lines)
+
+
+def format_buildings_summary(state_data: Dict[str, Any], active_b: str = "ALL") -> str:
+    rooms = state_data.get("rooms", [])
+    tariff = float((state_data.get("settings") or {}).get("tariffKzt", 32.5))
+    lines = [
+        "🏢 <b>Учебные корпуса кампуса СКУ им. М. Козыбаева</b>",
+        f"Активный фильтр: <b>{html.escape(BUILDING_LABELS.get(active_b, 'Все корпуса'))}</b>\n",
+    ]
+    for code, label in (("A", "Корпус А (Supabase Live)"), ("B", "Корпус Б"), ("C", "Корпус В")):
+        b_rooms = [r for r in rooms if str(r.get("building") or "A") == code]
+        kw = sum(float(r.get("power_kw") or 0.0) for r in b_rooms if r.get("online"))
+        pcs = sum(int(r.get("pcs") or 0) for r in b_rooms if r.get("online"))
+        cap = sum(int(r.get("total") or 0) for r in b_rooms)
+        kzt4 = sum(float(r.get("saving_kzt_4h") or 0.0) for r in b_rooms if r.get("online"))
+        mark = "✅ " if active_b == code else "🏛 "
+        lines.append(
+            f"{mark}<b>{label}</b> — {len(b_rooms)} каб., {pcs}/{cap} ПК, {kw:.2f} кВт\n"
+            f"   ↳ Экономия: <b>{kzt4:.0f} ₸</b> за 4 ч · <b>≈ {kzt4 * 22:,.0f} ₸/мес</b>".replace(",", " ")
+        )
+    tot_kzt4 = sum(float(r.get("saving_kzt_4h") or 0.0) for r in rooms if r.get("online"))
+    lines.append(
+        f"\n🌐 <b>ИТОГО (все 3 корпуса, {len(rooms)} каб., тариф {tariff:.2f} ₸):</b>\n"
+        f"• За 4 ч: <b>{tot_kzt4:.0f} ₸</b> | За месяц (22 дня): <b>≈ {tot_kzt4 * 22:,.0f} ₸</b>".replace(",", " ")
+    )
+    lines.append("\nВыберите корпус ниже, чтобы отфильтровать обзор и кабинеты 👇")
+    return "\n".join(lines)
+
+
+def format_about_and_tariffs(state_data: Dict[str, Any]) -> str:
+    s = state_data.get("settings") or {}
+    tariff = float(s.get("tariffKzt", 32.5))
+    pc_w = int(s.get("pcWatts", 150))
+    light_w = int(s.get("lightWatts", 120))
+    min_t = float(s.get("minTemp", 18.0))
+    max_t = float(s.get("maxTemp", 26.0))
+    capex, opex = 104000.0, 9000.0
+
+    def _sc(name: str, kwh: float) -> str:
+        gross = kwh * tariff
+        net = gross - opex
+        pb = f"{capex / net:.1f} г." if net > 0 else "—"
+        return f"• <b>{name}:</b> {kwh:,.1f} кВт·ч → <b>{gross:,.0f} ₸/год</b> (чист. {net:,.0f} ₸, окуп. {pb})".replace(",", " ")
+
+    return "\n".join([
+        "ℹ️ <b>О программе «ЭнергоКампус» · Формулы и тарифы</b>",
+        "Дипломный проект ИИС мониторинга энергопотребления (СКУ им. М. Козыбаева, 6B06106). "
+        "Сайт и бот работают с единой облачной БД <b>Supabase PostgreSQL 16 (14 таблиц)</b>.\n",
+        "📐 <b>Пошаговые формулы расчёта экономии:</b>",
+        f"1️⃣ <code>P_факт = (N_ПК · {pc_w} Вт + L_свет · {light_w} Вт) / 1000</code> [кВт]",
+        "2️⃣ <code>ΔP = max(0, P_факт − f_ML(X))</code> · Rules + GBR v1.2 (MAE=0,0413 кВт, R²=0,9580). При <code>S0_OFFLINE</code> → <code>ΔP = 0</code> (NFR-2).",
+        f"3️⃣ <code>ΔW(t) = ΔP · t</code> [кВт·ч] | <code>ΔC(t) = ΔW(t) · {tariff:.2f} ₸</code>\n",
+        "💵 <b>Действующие тарифы и уставки (Supabase Live):</b>",
+        f"• Тариф электроэнергии: <b>{tariff:.2f} ₸/кВт·ч</b> (редактируется Энергетиком/Админом на сайте)",
+        f"• 1 ПК = <b>{pc_w} Вт</b> | Линия света = <b>{light_w} Вт</b> | Норма T = <b>{min_t:.0f}–{max_t:.0f} °C</b>",
+        "• Горизонты: 4 ч (простой после пар), 22 уч. дня/мес, 250 уч. дней/год\n",
+        "📈 <b>3 сценария годовой экономии (6 каб., 72 ПК, бюджет 104 000 ₸):</b>",
+        _sc("Консервативный (1,5 ч/сут)", 1147.5),
+        _sc("Базовый (3,0 ч/сут)", 2295.0),
+        _sc("Оптимистичный (4,0 ч/сут)", 3825.0),
+        "\n🔌 <b>5 аппаратных датчиков кабинета:</b>",
+        "• <code>ESP32-WROOM-32</code> (x7) — Wi-Fi контроллер опроса (5 с)",
+        "• <code>SCT-013-030</code> (x1) — датчик тока линии ПК",
+        "• <code>Реле + BH1750</code> (x2) — контроль света и освещённости",
+        "• <code>DS18B20</code> (x5) — цифровой термодатчик (1-Wire)",
+        "• <code>Герконы MC-38</code> (x6) — открытие окон и двери",
+        "\n⚠️ <i>Данные демонстрационные (синтетическая телеметрия), решения подтверждаются человеком (шаг BP-11).</i>",
+    ])
 
 
 def format_room_card(room: Dict[str, Any], recs: List[Dict[str, Any]]) -> str:
@@ -269,11 +401,13 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
 
     WEB_APP_URL = "https://ahmetzanovr082-lang.github.io/smart-room/energocampus_app/"
     BOT_PASSWORDS = {
-        "lab2026": "Лаборант · Криштиано Роналдо",
+        "lab2026": "Лаборант",
         "energo2026": "Главный энергетик",
         "admin2026": "Системный администратор",
     }
     authorized_users: Dict[int, str] = {}
+    user_building: Dict[int, str] = {}
+    user_floor: Dict[int, str] = {}
 
     def _is_authed(user_id: Optional[int]) -> bool:
         return bool(user_id and user_id in authorized_users)
@@ -323,12 +457,12 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
                 "👋 <b>Добро пожаловать в Telegram-контур ИИС «ЭнергоКампус»!</b>\n\n"
                 f"{health_line}\n"
                 f"🌐 Веб-приложение 3D: {WEB_APP_URL}\n\n"
-                "🔒 <b>Авторизация:</b> введите пароль доступа (требуется для всех ролей, включая лаборанта — <i>Криштиано Роналдо</i>).\n"
-                "После входа откроются обзор кампуса, кабинеты, тревоги, симулятор и специализированный ИИ-модуль."
+                "🔒 <b>Авторизация:</b> введите пароль доступа (требуется для всех ролей: Лаборант, Энергетик, Администратор).\n"
+                "После входа откроются 3 корпуса (А, Б, В), 13 кабинетов, тарифы, формулы, симулятор и ИИ-модуль с памятью диалога."
             )
             return
 
-        role_title = authorized_users.get(uid, "Лаборант · Криштиано Роналдо")
+        role_title = authorized_users.get(uid, "Лаборант")
         text = (
             "👋 <b>ИИС «ЭнергоКампус» — Telegram-контур активен!</b>\n"
             f"👤 Роль: <b>{html.escape(role_title)}</b>\n\n"
@@ -344,9 +478,57 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
     async def handle_overview(message: Message) -> None:
         if not await _require_auth_message(message):
             return
+        uid = message.from_user.id if message.from_user else 0
+        b_code = user_building.get(uid, "ALL")
         try:
             state_data = await es_client.get_state()
-            await message.answer(format_campus_overview(state_data), reply_markup=build_main_reply_keyboard())
+            await message.answer(
+                format_campus_overview(state_data, b_code),
+                reply_markup=build_buildings_keyboard(b_code),
+            )
+        except BackendUnavailableError as err:
+            await message.answer(f"🔌 {html.escape(str(err))}")
+
+    @router.message(F.text == BTN_BUILDINGS)
+    async def handle_buildings_menu(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
+        uid = message.from_user.id if message.from_user else 0
+        b_code = user_building.get(uid, "ALL")
+        try:
+            state_data = await es_client.get_state()
+            await message.answer(
+                format_buildings_summary(state_data, b_code),
+                reply_markup=build_buildings_keyboard(b_code),
+            )
+        except BackendUnavailableError as err:
+            await message.answer(f"🔌 {html.escape(str(err))}")
+
+    @router.callback_query(F.data.startswith("b_set:"))
+    async def cb_select_building(callback: CallbackQuery) -> None:
+        uid = callback.from_user.id if callback.from_user else 0
+        code = (callback.data or "").split(":", 1)[1]
+        user_building[uid] = code
+        user_floor[uid] = "ALL"
+        try:
+            state_data = await es_client.get_state()
+            if callback.message:
+                await callback.message.edit_text(
+                    format_campus_overview(state_data, code),
+                    reply_markup=build_buildings_keyboard(code),
+                )
+        except BackendUnavailableError as err:
+            await callback.answer(str(err)[:180], show_alert=True)
+            return
+        await callback.answer(f"Выбран: {BUILDING_LABELS.get(code, code)}")
+
+    @router.message(F.text == BTN_ABOUT)
+    async def handle_about_menu(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
+        try:
+            state_data = await es_client.get_state()
+            await message.answer(format_about_and_tariffs(state_data), reply_markup=build_main_reply_keyboard())
         except BackendUnavailableError as err:
             await message.answer(f"🔌 {html.escape(str(err))}")
 
@@ -354,30 +536,85 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
     async def handle_rooms_menu(message: Message) -> None:
         if not await _require_auth_message(message):
             return
+        uid = message.from_user.id if message.from_user else 0
+        b_code = user_building.get(uid, "ALL")
+        fl = user_floor.get(uid, "ALL")
         try:
             state_data = await es_client.get_state()
             rooms = state_data.get("rooms", [])
+            fl_txt = "все этажи" if fl == "ALL" else f"{fl} этаж"
             await message.answer(
-                "🏫 <b>Выберите учебную аудиторию корпуса А для просмотра датчиков и XAI:</b>",
-                reply_markup=build_rooms_inline_keyboard(rooms),
+                f"🏫 <b>Кабинеты · {html.escape(BUILDING_LABELS.get(b_code, 'Все корпуса'))} ({fl_txt})</b>\n"
+                "Выберите корпус/этаж или нажмите на аудиторию для управления датчиками и просмотра XAI:",
+                reply_markup=build_rooms_inline_keyboard(rooms, b_code, fl),
             )
         except BackendUnavailableError as err:
             await message.answer(f"🔌 {html.escape(str(err))}")
 
-    @router.callback_query(F.data == "rooms_back")
-    async def cb_rooms_back(callback: CallbackQuery) -> None:
+    @router.callback_query(F.data.startswith("rf:"))
+    async def cb_rooms_filter(callback: CallbackQuery) -> None:
+        uid = callback.from_user.id if callback.from_user else 0
+        parts = (callback.data or "").split(":")
+        b_code = parts[1] if len(parts) > 1 else "ALL"
+        fl = parts[2] if len(parts) > 2 else "ALL"
+        user_building[uid] = b_code
+        user_floor[uid] = fl
         try:
             state_data = await es_client.get_state()
             rooms = state_data.get("rooms", [])
+            fl_txt = "все этажи" if fl == "ALL" else f"{fl} этаж"
             if callback.message:
                 await callback.message.edit_text(
-                    "🏫 <b>Выберите учебную аудиторию корпуса А для просмотра датчиков и XAI:</b>",
-                    reply_markup=build_rooms_inline_keyboard(rooms),
+                    f"🏫 <b>Кабинеты · {html.escape(BUILDING_LABELS.get(b_code, 'Все корпуса'))} ({fl_txt})</b>\n"
+                    "Выберите корпус/этаж или нажмите на аудиторию для управления датчиками и просмотра XAI:",
+                    reply_markup=build_rooms_inline_keyboard(rooms, b_code, fl),
                 )
         except BackendUnavailableError as err:
             await callback.answer(str(err)[:180], show_alert=True)
             return
         await callback.answer()
+
+    @router.callback_query(F.data == "rooms_back")
+    async def cb_rooms_back(callback: CallbackQuery) -> None:
+        uid = callback.from_user.id if callback.from_user else 0
+        b_code = user_building.get(uid, "ALL")
+        fl = user_floor.get(uid, "ALL")
+        try:
+            state_data = await es_client.get_state()
+            rooms = state_data.get("rooms", [])
+            fl_txt = "все этажи" if fl == "ALL" else f"{fl} этаж"
+            if callback.message:
+                await callback.message.edit_text(
+                    f"🏫 <b>Кабинеты · {html.escape(BUILDING_LABELS.get(b_code, 'Все корпуса'))} ({fl_txt})</b>\n"
+                    "Выберите корпус/этаж или нажмите на аудиторию для управления датчиками и просмотра XAI:",
+                    reply_markup=build_rooms_inline_keyboard(rooms, b_code, fl),
+                )
+        except BackendUnavailableError as err:
+            await callback.answer(str(err)[:180], show_alert=True)
+            return
+        await callback.answer()
+
+    @router.callback_query(F.data.startswith("room_act:"))
+    async def cb_room_quick_action(callback: CallbackQuery) -> None:
+        parts = (callback.data or "").split(":")
+        if len(parts) != 3:
+            await callback.answer("Некорректное действие", show_alert=True)
+            return
+        room_id, action = parts[1], parts[2]
+        try:
+            res = await es_client.toggle_room_action(room_id, action)
+            state_data = await es_client.get_state()
+            rooms = state_data.get("rooms", [])
+            recs = state_data.get("recommendations", [])
+            room = next((r for r in rooms if str(r.get("id")) == room_id), None)
+            if room and callback.message:
+                await callback.message.edit_text(
+                    format_room_card(room, recs),
+                    reply_markup=build_single_room_keyboard(room_id),
+                )
+            await callback.answer(res.get("message", "Обновлено!")[:180])
+        except (BackendUnavailableError, BackendAPIError) as err:
+            await callback.answer(str(err)[:180], show_alert=True)
 
     @router.callback_query(F.data.startswith("room_view:"))
     async def cb_room_view(callback: CallbackQuery) -> None:
@@ -575,6 +812,7 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
     async def cb_ai_demo_prompt(callback: CallbackQuery) -> None:
         key = (callback.data or "").split(":", 1)[1]
         prompt_text = DEMO_PROMPTS.get(key)
+        uid = callback.from_user.id if callback.from_user else 0
         if not prompt_text or not callback.message:
             await callback.answer()
             return
@@ -582,18 +820,19 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
         wait_msg = await callback.message.answer(
             f"💬 <b>Запрос:</b> <i>«{html.escape(prompt_text)}»</i>\n⏳ <i>Обработка в Gemini API + EnergoAIEngine...</i>"
         )
-        reply_html = await gemini_bridge.process_user_message(prompt_text)
+        reply_html = await gemini_bridge.process_user_message(prompt_text, user_id=uid)
         await wait_msg.edit_text(f"💬 <b>Запрос:</b> <i>«{html.escape(prompt_text)}»</i>\n\n{reply_html}")
 
     @router.message(F.text)
     async def handle_free_text_ai(message: Message) -> None:
         if not await _require_auth_message(message):
             return
+        uid = message.from_user.id if message.from_user else 0
         user_text = (message.text or "").strip()
         if not user_text:
             return
-        wait_msg = await message.answer("⏳ <i>Анализирую запрос через ИИ-модуль и сверяю с экспертной системой...</i>")
-        reply_html = await gemini_bridge.process_user_message(user_text)
+        wait_msg = await message.answer("⏳ <i>Анализирую запрос через Google Gemini API с учётом контекста...</i>")
+        reply_html = await gemini_bridge.process_user_message(user_text, user_id=uid)
         await wait_msg.edit_text(reply_html)
 
     return router

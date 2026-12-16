@@ -21,6 +21,22 @@ SEED_ROOMS: Dict[str, Dict[str, Any]] = {
     "305": dict(pcs=0, light=False, door=False, windows=0, temp=21.2, occupied=False, online=False),
 }
 
+BUILDINGS_META: Dict[str, str] = {
+    "A": "Учебный корпус А",
+    "B": "Учебный корпус Б",
+    "C": "Учебный корпус В",
+}
+
+EXTRA_SEED_ROOMS: List[Dict[str, Any]] = [
+    dict(id="Б-101", building="B", floor=1, name="Лаборатория САПР и 3D", total=12, pcs=8, light=True, occupied=True, windows=0, door=False, temp=22.4, online=True),
+    dict(id="Б-203", building="B", floor=2, name="Класс сетей и IoT", total=12, pcs=5, light=True, occupied=False, windows=0, door=True, temp=23.0, online=True),
+    dict(id="Б-206", building="B", floor=2, name="Аудитория электротехники", total=8, pcs=0, light=False, occupied=False, windows=1, door=False, temp=17.4, online=True),
+    dict(id="Б-304", building="B", floor=3, name="Вычислительный центр Б", total=12, pcs=0, light=False, occupied=False, windows=0, door=False, temp=21.8, online=True),
+    dict(id="В-105", building="C", floor=1, name="AI & Data Science Lab", total=16, pcs=10, light=True, occupied=True, windows=0, door=False, temp=21.9, online=True),
+    dict(id="В-208", building="C", floor=2, name="Киберполигон СКУ", total=12, pcs=3, light=True, occupied=False, windows=0, door=False, temp=23.8, online=True),
+    dict(id="В-310", building="C", floor=3, name="Учебный класс разработки", total=8, pcs=0, light=False, occupied=False, windows=0, door=False, temp=21.2, online=False),
+]
+
 
 class BackendUnavailableError(Exception):
     """Облачная БД Supabase недоступна (сеть, ключ, остановлен проект)."""
@@ -48,6 +64,7 @@ class EnergoCampusESClient:
         self.base_url = self.settings.supabase_url.rstrip("/")
         self.timeout = aiohttp.ClientTimeout(total=timeout_sec)
         self._engine = engine
+        self._extra_rooms: Dict[str, Dict[str, Any]] = {r["id"]: dict(r) for r in EXTRA_SEED_ROOMS}
 
     # ---------- низкий уровень ----------
     def _headers(self, prefer: str = "") -> Dict[str, str]:
@@ -144,6 +161,8 @@ class EnergoCampusESClient:
             ev = await self._evaluate(payload, cfg)
             out_rooms.append({
                 "id": rid,
+                "building": str(r.get("building_code") or "A"),
+                "building_name": BUILDINGS_META.get(str(r.get("building_code") or "A"), "Учебный корпус А"),
                 "name": r["room_name"],
                 "floor": r["floor_num"],
                 "total": int(r["total_pcs"]),
@@ -154,6 +173,43 @@ class EnergoCampusESClient:
                 "windows": payload["windows_open"],
                 "door": payload["door_open"],
                 "temp": payload["temp_c"],
+                "state_class": ev.get("state_class"),
+                "power_kw": ev.get("current_power_kw") or 0.0,
+                "baseline_forecast_kw": ev.get("baseline_forecast_kw") or 0.0,
+                "saving_kwh_1h": ev.get("saving_potential_kwh_1h", 0.0),
+                "saving_kwh_4h": ev.get("saving_kwh_4h", 0.0),
+                "saving_kzt_4h": ev.get("saving_potential_kzt_4h", 0.0),
+            })
+        existing_ids = {x["id"] for x in out_rooms}
+        for er in self._extra_rooms.values():
+            if er["id"] in existing_ids:
+                continue
+            payload = {
+                "room_id": er["id"],
+                "online": bool(er["online"]),
+                "occupied": bool(er["occupied"]),
+                "computers_on": int(er["pcs"]),
+                "total_pcs": int(er["total"]),
+                "light_on": bool(er["light"]),
+                "windows_open": int(er["windows"]),
+                "door_open": bool(er["door"]),
+                "temp_c": float(er["temp"]),
+            }
+            ev = await self._evaluate(payload, cfg)
+            out_rooms.append({
+                "id": er["id"],
+                "building": er["building"],
+                "building_name": BUILDINGS_META.get(er["building"], f"Корпус {er['building']}"),
+                "name": er["name"],
+                "floor": er["floor"],
+                "total": int(er["total"]),
+                "pcs": int(er["pcs"]),
+                "online": bool(er["online"]),
+                "occupied": bool(er["occupied"]),
+                "light": bool(er["light"]),
+                "windows": int(er["windows"]),
+                "door": bool(er["door"]),
+                "temp": float(er["temp"]),
                 "state_class": ev.get("state_class"),
                 "power_kw": ev.get("current_power_kw") or 0.0,
                 "baseline_forecast_kw": ev.get("baseline_forecast_kw") or 0.0,
@@ -206,6 +262,16 @@ class EnergoCampusESClient:
         cfg = await self._load_settings()
         rid = str(payload["room_id"])
         ev = await self._evaluate(payload, cfg)
+        if rid in self._extra_rooms:
+            er = self._extra_rooms[rid]
+            er["online"] = bool(payload["online"])
+            er["occupied"] = bool(payload["occupied"])
+            er["pcs"] = max(0, min(int(er["total"]), int(payload["computers_on"])))
+            er["light"] = bool(payload["light_on"])
+            er["windows"] = max(0, min(6, int(payload["windows_open"])))
+            er["door"] = bool(payload["door_open"])
+            er["temp"] = float(payload["temp_c"])
+            return ev
         now = _now_iso()
         online = bool(payload["online"])
         n_on = int(payload["computers_on"])
@@ -294,9 +360,35 @@ class EnergoCampusESClient:
             "door_open": r["door"], "temp_c": r["temp"],
         }
 
+    async def toggle_room_action(self, rid: str, action: str) -> Dict[str, Any]:
+        """Быстрое переключение датчиков/питания любого из 13 кабинетов (корпуса А, Б, В)."""
+        cur = await self._current_room(rid)
+        if not cur:
+            raise BackendAPIError(404, f"Кабинет {rid} не найден")
+        if action == "light":
+            cur["light_on"] = not cur["light_on"]
+            msg = f"Освещение в каб. {rid} {'включено' if cur['light_on'] else 'выключено'}"
+        elif action == "pcs_off":
+            cur["computers_on"] = 0
+            msg = f"Все ПК в каб. {rid} выключены"
+        elif action == "pcs_add2":
+            cur["computers_on"] = min(int(cur["total_pcs"]), int(cur["computers_on"]) + 2)
+            msg = f"В каб. {rid} включено {cur['computers_on']} ПК"
+        elif action == "window":
+            cur["windows_open"] = 0 if int(cur["windows_open"]) > 0 else 1
+            msg = f"Окно в каб. {rid} {'открыто' if cur['windows_open'] else 'закрыто'}"
+        elif action == "online":
+            cur["online"] = not cur["online"]
+            msg = f"Связь ESP32 в каб. {rid}: {'ONLINE' if cur['online'] else 'OFFLINE (S0_OFFLINE)'}"
+        else:
+            raise BackendAPIError(400, f"Неизвестное действие: {action}")
+        ev = await self._write_room(cur, f"Telegram-бот: {msg}")
+        return {"status": "ok", "message": msg, "eval": ev}
+
     async def run_scenario(self, scenario_name: str, extra_params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         sc = scenario_name.strip().lower()
         if sc == "seed_reset":
+            self._extra_rooms = {r["id"]: dict(r) for r in EXTRA_SEED_ROOMS}
             state = await self.get_state()
             for r in state["rooms"]:
                 s = SEED_ROOMS.get(r["id"])
@@ -309,7 +401,7 @@ class EnergoCampusESClient:
                 }, "Telegram-бот: сброс БД к исходному Seed")
             await self._set_room_recs("204", "new", "")
             await self._set_room_recs("302", "new", "")
-            return {"status": "ok", "message": "БД Supabase сброшена к исходному Seed (6 кабинетов, 72 ПК)."}
+            return {"status": "ok", "message": "БД Supabase (корпус А) и корпуса Б/В сброшены к исходному Seed (13 кабинетов)."}
 
         specs = {
             "pcs_204_on": ("204", dict(computers_on=12, light_on=True, occupied=False), "new", "Включены 12 ПК и свет в каб. 204"),
