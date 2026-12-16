@@ -2143,7 +2143,25 @@ const AI_REFUSAL_TEXT =
   'методов расчёта экономии электроэнергии, анализа XAI и управления прототипом. ' +
   'Сторонний программный код (Python-скрипты и т.п.) и посторонние темы я не выполняю.';
 
-function isOffTopicQuery(text) {
+function formatAiText(text) {
+  return esc(String(text || '')).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+}
+
+function hasActiveAiContext() {
+  return aiChatHistory.some(m => m.sender === 'user' && !m.refused);
+}
+
+function isFollowUpQuestion(text) {
+  const q = String(text || '').toLowerCase().trim();
+  if (!q) return false;
+  if (/(какие именно|подробнее|поподробнее|а почему|почему так|как именно|расскажи больше|уточни|объясни|перечисли|назови|дальше|ещё|еще|продолж|и что|что ещё|что еще|а если|а сколько|а где|а в |за год|за месяц|за сутки|за неделю|покажи их|список|все ли|откуда|зачем|пример|сравни)/i.test(q)) {
+    return true;
+  }
+  const words = q.replace(/[?!.,:;—–-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= 5;
+}
+
+function isOffTopicQuery(text, hasHistory = false) {
   const q = String(text || '').toLowerCase().trim();
   if (!q) return false;
   // Жёсткий Unicode-безопасный перехват (в JS \b не работает с кириллицей!)
@@ -2151,7 +2169,7 @@ function isOffTopicQuery(text) {
     /(скинь|напиши|сгенерируй|сделай|создай|дай|покажи).{0,50}(код|скрипт|программ|python|питон|javascript|java|c\+\+|html|css|рецепт|стих|эссе|сочинен|перевод|анекдот|сказк)/i,
     /(как писать|написать|разработать|код для|скрипт для).{0,40}(python|питон|скрипт|код|телеграм|telegram|бот|игру|сайт|приложен)/i,
     /(python-скрипт|python скрипт|на python|на питоне|исходный код|пришли код)/i,
-    /(погода в |курс доллара|биткоин|кто выиграл|футбол|рецепт|приготовить|анекдот|пошути|переведи на английский|реши интеграл|гороскоп)/i
+    /(погода в |курс доллара|биткоин|кто выиграл|футбол|рецепт|приготовить|анекдот|пошути|переведи на английский|реши интеграл|гороскоп|кто президент|столица |фильм|сериал|музык|игрушк|реши уравнен)/i
   ];
   if (bannedPatterns.some(rx => rx.test(q))) return true;
 
@@ -2163,7 +2181,10 @@ function isOffTopicQuery(text) {
     's0_offline','s1_occupied','s2_idle','s3_excess','offline','обрыв','связ','nfr-2','xai','gbr','ridge','mae','rmse','r2','прогноз','модел','ии','формул','метод',
     'рекомендац','тревог','обход','лаборант','энергетик','админ','supabase','база данных','таблиц','3d','3д','привет','здравствуй','помощ','что ты умеешь'
   ];
-  return !domainKeywords.some(kw => q.includes(kw));
+  if (domainKeywords.some(kw => q.includes(kw))) return false;
+  // Если диалог уже идёт по теме ИИС и это короткий уточняющий вопрос («какие именно?», «подробнее», «а за год?») — пропускаем с контекстом!
+  if (hasHistory && isFollowUpQuestion(q)) return false;
+  return true;
 }
 
 function buildFullCampusPromptContext() {
@@ -2185,23 +2206,48 @@ function buildFullCampusPromptContext() {
     return `Корпус ${buildingLetterRu(code)}: ${list.length} каб., ${sum.total} ПК, нагрузка ${num(sum.kw, 2)} кВт, экономия 4ч=${k4}₸, за месяц(22 дня)=${kM}₸ -> [${roomsStr}]`;
   });
   return (
-    `Тариф ${tariff} ₸/кВт·ч, ПК=${s.pcWatts}Вт, свет=${s.lightWatts}Вт. Активный выбранный фильтр на экране: ${getActiveBuildingObj().name}.\n` +
+    `Тариф ${tariff} ₸/кВт·ч, ПК=${s.pcWatts}Вт, свет=${s.lightWatts}Вт, норма температуры ${s.minTemp}–${s.maxTemp} °C. Активный фильтр на экране: ${getActiveBuildingObj().name}.\n` +
+    `АППАРАТНЫЕ УЗЛЫ И 5 ДАТЧИКОВ КАБИНЕТА:\n` +
+    `1) ESP32-WROOM-32 (фактор x7, Wi-Fi 2.4 ГГц) — центральный контроллер опроса датчиков каждые 5 с; при обрыве включает S0_OFFLINE (экономия 0 ₸ по NFR-2).\n` +
+    `2) SCT-013-030 (фактор x1, АЦП 0–30 А) — бесконтактный трансформатор тока на линии ПК (по ${s.pcWatts} Вт на ПК).\n` +
+    `3) Реле + датчик освещённости BH1750 (фактор x2, I²C + GPIO) — контроль линии света (${s.lightWatts} Вт) и уровня освещённости.\n` +
+    `4) DS18B20 (фактор x5, 1-Wire) — цифровой датчик температуры в коридоре ${s.minTemp}–${s.maxTemp} °C.\n` +
+    `5) Магнитоконтактные герконы MC-38 (фактор x6, GPIO) — датчики открытия окон и входной двери (контроль теплопотерь).\n` +
+    `ИНТЕЛЛЕКТУАЛЬНЫЙ МОДУЛЬ: гибрид Rules (S0–S3) + GradientBoostingRegressor v1.2 (MAE=0,0413 кВт, RMSE=0,1030 кВт, R²=0,9580 против Ridge R²=0,9300) + объяснимый ИИ (XAI).\n` +
     `ВСЕГО ПО ВСЕМ 3 КОРПУСАМ (А, Б, В): ${state.rooms.length} каб., ${allSum.total} ПК, текущая нагрузка ${num(allSum.kw, 2)} кВт, экономия за 4 ч=${num(allSum.idle * 4, 2)} кВт·ч (${all4hKzt} ₸), за месяц (22 уч. дня)=${allMonthKzt} ₸.\n` +
     `Базовый годовой сценарий диплома (6 каб. корпуса А, 72 ПК, 250 дн., 3 ч/сут): 2 295 кВт·ч/год = 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 года).\n` +
-    `Важно: данные демонстрационные (синтетическая телеметрия Supabase), при S0_OFFLINE (каб. 305) экономия строго 0 ₸ по правилу NFR-2.\n` +
+    `Важно: данные демонстрационные (синтетическая телеметрия Supabase PostgreSQL 16, 14 таблиц), при S0_OFFLINE (каб. 305) экономия строго 0 ₸ по правилу NFR-2.\n` +
     byB.join('\n')
   );
 }
 
-async function callOptionalBrowserGemini(userText) {
+async function callOptionalBrowserGemini(userText, historySlice = []) {
   const key = (localStorage.getItem('ec_gemini_web_key') || '').trim();
   if (!key) return null;
   const sys =
     'Ты — специализированный ИИ-модуль системы «ЭнергоКампус» (СКУ им. М. Козыбаева). ' +
-    'Отвечай кратко, точно, структурно и по-русски ТОЛЬКО на основе живых данных кампуса ниже (корпуса А/Б/В, кабинеты, этажи, 5 датчиков, расчёт экономии за 4 ч / месяц / год, XAI, S0_OFFLINE). ' +
-    'Используй именно те цифры, которые даны в контексте, не придумывай вымышленных значений. ' +
-    'Если просят сторонний код (Python-скрипт и т.п.) или левую тему — откажи: «Извините, это не моя работа. Я отвечаю только по системе ЭнергоКампус.»\n\n' +
+    'Отвечай кратко, конкретно, структурно и по-русски ТОЛЬКО на основе живых данных кампуса ниже. ' +
+    'Обязательно учитывай историю предыдущих сообщений диалога и уточняющие вопросы пользователя («какие именно?», «подробнее», «а в корпусе Б?» и т.п.). ' +
+    'Если спрашивают про датчики — сразу перечисляй их названия и роли. Не выдумывай цифр, используй только данные из контекста. ' +
+    'Если просят сторонний код (Python-скрипт и т.п.) или постороннюю тему — откажи: «Извините, это не моя работа. Я отвечаю только по системе ЭнергоКампус.»\n\n' +
     'ЖИВЫЕ ДАННЫЕ КАМПУСА:\n' + buildFullCampusPromptContext();
+
+  // Собираем многошаговый контекст диалога (до 12 последних сообщений, строго чередуя user / model)
+  const contents = [];
+  const rawTurns = historySlice.filter(m => m && !m.refused && m.text && !String(m.title || '').includes('активен доменный фильтр'));
+  for (const m of rawTurns.slice(-12)) {
+    const role = m.sender === 'user' ? 'user' : 'model';
+    if (!contents.length && role !== 'user') continue;
+    if (contents.length && contents[contents.length - 1].role === role) {
+      contents[contents.length - 1].parts[0].text += '\n' + m.text;
+    } else {
+      contents.push({ role, parts: [{ text: String(m.text) }] });
+    }
+  }
+  if (!contents.length || contents[contents.length - 1].role !== 'user') {
+    contents.push({ role: 'user', parts: [{ text: userText }] });
+  }
+
   const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
   for (const m of models) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -2213,8 +2259,8 @@ async function callOptionalBrowserGemini(userText) {
         signal: ctrl ? ctrl.signal : undefined,
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: sys }] },
-          contents: [{ role: 'user', parts: [{ text: userText }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 600 }
+          contents,
+          generationConfig: { temperature: 0.2, maxOutputTokens: 700 }
         })
       });
       if (timer) clearTimeout(timer);
@@ -2235,15 +2281,20 @@ async function callOptionalBrowserGemini(userText) {
   return null;
 }
 
-function evaluateWebAiPrompt(userText) {
+function evaluateWebAiPrompt(userText, prevUserText = '') {
   const raw = String(userText || '').trim();
   if (!raw) return { refused: false, title: 'ИИ-модуль', text: 'Введите вопрос по аудиториям, датчикам или расчёту экономии.' };
 
-  if (isOffTopicQuery(raw)) {
+  const hasCtx = Boolean(prevUserText) || hasActiveAiContext();
+  if (isOffTopicQuery(raw, hasCtx)) {
     return { refused: true, title: 'Доменный фильтр ИИС «ЭнергоКампус»', text: AI_REFUSAL_TEXT };
   }
 
-  const q = raw.toLowerCase();
+  // Если это короткое уточнение («какие именно?», «подробнее») — склеиваем с предыдущим вопросом для точного разбора
+  const effectiveRaw = (prevUserText && isFollowUpQuestion(raw) && !/(корпус|кабинет|датчик|формул|эконом|сэконом|сыканом|305|offline)/i.test(raw))
+    ? `${prevUserText} ${raw}`
+    : raw;
+  const q = effectiveRaw.toLowerCase();
   const s = state.settings;
   const tariff = Number(s.tariffKzt || 32.5);
 
@@ -2538,7 +2589,7 @@ function aiModuleView() {
         <div class="ai-chat-messages" id="ai-chat-messages">
           ${aiChatHistory.map(m => `
             <div class="ai-msg ${m.sender} ${m.refused ? 'refusal' : ''}">
-              <span class="ai-msg-meta">${esc(m.title)}</span>${esc(m.text)}
+              <span class="ai-msg-meta">${esc(m.title)}</span>${formatAiText(m.text)}
             </div>
           `).join('')}
         </div>
@@ -2704,7 +2755,7 @@ function bindAiModule() {
     if (!box) return;
     box.innerHTML = aiChatHistory.map(m => `
       <div class="ai-msg ${m.sender} ${m.refused ? 'refusal' : ''}">
-        <span class="ai-msg-meta">${esc(m.title)}</span>${esc(m.text)}
+        <span class="ai-msg-meta">${esc(m.title)}</span>${formatAiText(m.text)}
       </div>
     `).join('');
     box.scrollTop = box.scrollHeight;
@@ -2713,25 +2764,29 @@ function bindAiModule() {
   const sendPrompt = async (txt) => {
     const clean = String(txt || '').trim();
     if (!clean) return;
+    const prevUserMsg = [...aiChatHistory].reverse().find(m => m.sender === 'user' && !m.refused);
+    const hadContext = Boolean(prevUserMsg);
     aiChatHistory.push({ sender: 'user', refused: false, title: 'Ваш запрос', text: clean });
     renderChatBox();
 
-    if (isOffTopicQuery(clean)) {
+    if (isOffTopicQuery(clean, hadContext)) {
+      aiChatHistory[aiChatHistory.length - 1].refused = true;
       aiChatHistory.push({ sender: 'bot', refused: true, title: 'Доменный фильтр ИИС «ЭнергоКампус»', text: AI_REFUSAL_TEXT });
       aiChatHistory = aiChatHistory.slice(-30);
       renderChatBox();
       return;
     }
 
-    // Если в браузере подключён Gemini API ключ — пробуем реальный Gemini API, иначе мгновенный умный локальный движок
+    // Если в браузере подключён Gemini API ключ — передаём историю диалога (контекст), иначе умный локальный движок
     let ans = null;
     if (localStorage.getItem('ec_gemini_web_key')) {
-      aiChatHistory.push({ sender: 'bot', refused: false, title: 'Google Gemini API...', text: 'Анализирую живые данные всех корпусов...' });
+      const historyForGemini = aiChatHistory.slice();
+      aiChatHistory.push({ sender: 'bot', refused: false, title: 'Google Gemini API...', text: 'Анализирую с учётом истории диалога...' });
       renderChatBox();
-      ans = await callOptionalBrowserGemini(clean);
+      ans = await callOptionalBrowserGemini(clean, historyForGemini);
       aiChatHistory.pop();
     }
-    if (!ans) ans = evaluateWebAiPrompt(clean);
+    if (!ans) ans = evaluateWebAiPrompt(clean, prevUserMsg ? prevUserMsg.text : '');
 
     aiChatHistory.push({ sender: 'bot', refused: ans.refused, title: ans.title, text: ans.text });
     aiChatHistory = aiChatHistory.slice(-30);
