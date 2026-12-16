@@ -2,114 +2,153 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="ЭнергоКампус — интеллектуальная информационная система мониторинга компьютерных классов: корпуса, этажи, 3D-управление ПК, ИИ-модуль XAI и облачная БД Supabase (PostgreSQL 16).">
-  <meta name="theme-color" content="#070b14"><title>ЭнергоКампус — интеллектуальный мониторинг аудиторий</title>
-  <link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="./styles.css?v=12">
+  <meta name="description" content="ЭнергоКампус — мониторинг энергопотребления аудиторий, 3D-модели кабинетов, расчёт экономии и облачная БД Supabase.">
+  <meta name="theme-color" content="#050507"><title>ЭнергоКампус — телеметрия и энергоэффективность</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css?v=13">
 </head>
-<body class="theme-cyber">
-  <!-- Экран авторизации (пароль требуется для всех ролей, включая лаборанта) -->
+<body class="theme-cosmic">
+  <!-- Космическое звёздное поле на фоне (как в Hearth & Watt) -->
+  <canvas id="starfield-canvas" class="starfield-canvas" aria-hidden="true"></canvas>
+
+  <!-- Экран авторизации (пароль обязателен для всех ролей, включая лаборанта) -->
   <div class="auth-gate" id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
-    <div class="auth-bg-orb orb-1"></div>
-    <div class="auth-bg-orb orb-2"></div>
     <div class="auth-card">
       <div class="auth-card-head">
-        <div class="auth-brand-row">
-          <span class="brand-icon" data-icon="bolt"></span>
+        <div class="hw-brand">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="25" height="25" rx="6" stroke="#C7B8FF" stroke-width="1.5"></rect>
+            <path d="M15.5 6L9.5 15H14.5L12.5 22L18.5 13H13.5L15.5 6Z" fill="#C7B8FF" stroke="#38BDF8" stroke-width="0.75" stroke-linejoin="round"></path>
+          </svg>
           <div>
-            <strong>Энерго<span>Кампус</span></strong>
-            <small>СКУ им. М. Козыбаева · Умный кампус 3D + ИИ</small>
+            <strong>ЭНЕРГОКАМПУС</strong>
+            <small>СКУ · ТЕЛЕМЕТРИЯ И 3D-КОНТРОЛЬ</small>
           </div>
         </div>
-        <span class="auth-live-pill"><i></i>Supabase Cloud · PostgreSQL 16</span>
+        <span class="hw-mono-pill"><i></i>SUPABASE LIVE</span>
       </div>
 
-      <h1 id="auth-gate-title">Вход в интеллектуальную систему</h1>
-      <p class="auth-sub">Выберите роль доступа и введите пароль. Для работы со смартфоном можно перейти в Telegram-бота по прямой ссылке.</p>
+      <h1 id="auth-gate-title">ВХОД В <span>СИСТЕМУ</span></h1>
+      <p class="auth-sub">Выберите роль и введите пароль доступа.</p>
 
       <div class="auth-role-grid" id="auth-role-grid" role="radiogroup" aria-label="Выбор роли">
         <button type="button" class="auth-role-card active" data-auth-role="laborant">
           <span class="auth-role-avatar">Л</span>
           <div>
             <strong>Лаборант</strong>
-            <small>Криштиано Роналдо · Оператор ИИС</small>
+            <small>Криштиано Роналдо · Оператор</small>
           </div>
-          <span class="auth-lock-tag">🔒 Пароль</span>
+          <span class="auth-lock-tag">Пароль</span>
         </button>
         <button type="button" class="auth-role-card" data-auth-role="energomanager">
           <span class="auth-role-avatar violet">Э</span>
           <div>
-            <strong>Главный энергетик</strong>
-            <small>Тарифы, уставки и 14 таблиц БД</small>
+            <strong>Энергетик</strong>
+            <small>Тарифы, уставки и БД</small>
           </div>
-          <span class="auth-lock-tag">🔒 Пароль</span>
+          <span class="auth-lock-tag">Пароль</span>
         </button>
         <button type="button" class="auth-role-card" data-auth-role="sysadmin">
           <span class="auth-role-avatar cyan">А</span>
           <div>
-            <strong>Администратор ИИС</strong>
-            <small>SQL-консоль, адаптация ИИ, Seed</small>
+            <strong>Администратор</strong>
+            <small>SQL, ИИ-модель, сброс</small>
           </div>
-          <span class="auth-lock-tag">🔒 Пароль</span>
+          <span class="auth-lock-tag">Пароль</span>
         </button>
       </div>
 
       <form class="auth-form" id="auth-gate-form">
-        <label for="auth-gate-pwd">Пароль для роли <strong id="auth-selected-role-name">Лаборант (Криштиано Роналдо)</strong></label>
+        <label for="auth-gate-pwd">Пароль: <strong id="auth-selected-role-name">Лаборант (Криштиано Роналдо)</strong></label>
         <div class="auth-input-row">
-          <input type="password" id="auth-gate-pwd" placeholder="Введите пароль доступа..." autocomplete="current-password" required>
-          <button type="submit" class="button primary auth-submit-btn">Войти в систему</button>
+          <input type="password" id="auth-gate-pwd" placeholder="Введите пароль..." autocomplete="current-password" required>
+          <button type="submit" class="hw-btn hw-btn-primary">Войти</button>
         </div>
-        <div class="auth-msg" id="auth-gate-msg">Проверка пароля выполняется локально по SHA-256.</div>
+        <div class="auth-msg" id="auth-gate-msg">Проверка по SHA-256</div>
       </form>
 
       <div class="auth-footer-links">
-        <a href="https://t.me/energocampus_sku_bot" target="_blank" rel="noopener" class="button auth-tg-link">
-          <span data-icon="telegram"></span>Открыть Telegram-бот @energocampus_sku_bot по ссылке
+        <a href="https://t.me/energocampus_sku_bot" target="_blank" rel="noopener" class="hw-btn hw-btn-ghost" style="width:100%;justify-content:center">
+          <span data-icon="telegram"></span>Открыть Telegram-бот @energocampus_sku_bot
         </a>
       </div>
     </div>
   </div>
 
-  <aside class="sidebar" id="sidebar">
-    <a class="brand" href="#overview"><span class="brand-icon" data-icon="bolt"></span><span>Энерго<span class="brand-light">Кампус</span><small>УМНЫЙ УНИВЕРСИТЕТ</small></span></a>
+  <!-- Минималистичная верхняя панель в стиле Hearth & Watt -->
+  <header class="hw-header">
+    <div class="hw-header-inner">
+      <div class="hw-header-left">
+        <a href="#overview" class="hw-brand">
+          <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="25" height="25" rx="6" stroke="#C7B8FF" stroke-width="1.5"></rect>
+            <path d="M15.5 6L9.5 15H14.5L12.5 22L18.5 13H13.5L15.5 6Z" fill="#C7B8FF" stroke="#38BDF8" stroke-width="0.75" stroke-linejoin="round"></path>
+          </svg>
+          <div>
+            <strong>ЭНЕРГОКАМПУС</strong>
+            <small id="masthead-subtitle">КОРПУС А · SUPABASE TELEMETRY</small>
+          </div>
+        </a>
 
-    <!-- Активный переключатель корпусов (как на скриншоте) -->
-    <div class="building-switcher-wrap" id="building-switcher-wrap">
-      <button type="button" class="campus-label building-switcher-btn" id="building-switcher-btn" aria-haspopup="listbox" aria-expanded="false" title="Нажмите, чтобы переключить учебный корпус">
-        <span data-icon="building"></span>
-        <div class="campus-label-text">
-          <strong id="active-building-name">Учебный корпус А</strong>
-          <small id="active-building-sub">Система энергомониторинга · 6 каб.</small>
+        <!-- Переключатель корпусов в пилюле (как Residential / Station Grid на скриншоте) -->
+        <div class="hw-sector-pills" id="building-pills" role="tablist" aria-label="Выбор корпуса">
+          <button type="button" class="hw-pill active" data-building="A">Корпус А</button>
+          <button type="button" class="hw-pill" data-building="B">Корпус Б</button>
+          <button type="button" class="hw-pill" data-building="C">Корпус В</button>
+          <button type="button" class="hw-pill" data-building="ALL">Все</button>
         </div>
-        <span class="campus-chevron" data-icon="down"></span>
-      </button>
-      <div class="building-dropdown" id="building-dropdown" role="listbox" hidden></div>
+      </div>
+
+      <div class="hw-header-actions">
+        <button type="button" class="hw-btn hw-btn-outline" id="btn-add-room" title="Создать новый кабинет с ПК, окнами, дверями и датчиками">
+          <span>+</span> Кабинет
+        </button>
+        <button type="button" class="hw-btn hw-btn-outline" id="btn-test-surge" title="Запустить диагностический тест скачка нагрузки">
+          <span data-icon="bolt"></span> Тест сети
+        </button>
+        <button type="button" class="hw-btn hw-btn-primary" id="btn-sync-grid" title="Синхронизировать живые данные с Supabase Cloud">
+          <span id="sb-dot" class="sb-dot-indicator"></span><span id="sb-text">Синхронизация</span>
+        </button>
+        <button type="button" class="hw-user-chip" id="user-profile-trigger" title="Профиль, смена роли и выход">
+          <span class="hw-avatar" id="topbar-avatar">Л</span>
+          <span class="hw-user-label" id="user-display-name">Криштиано Роналдо</span>
+        </button>
+      </div>
     </div>
 
-    <div class="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-    <nav aria-label="Основная навигация">
-      <a href="#overview" data-nav="overview"><span data-icon="grid"></span>Обзор кампуса</a>
-      <a href="#rooms" data-nav="rooms"><span data-icon="door"></span>Кабинеты<span class="nav-count" id="rooms-nav-count">6</span></a>
-      <a href="#analytics" data-nav="analytics"><span data-icon="chart"></span>Аналитика</a>
-      <a href="#ai-module" data-nav="ai-module"><span data-icon="chip"></span>ИИ-модуль и расчёт<span class="nav-count nav-ai-badge">ИИ</span></a>
-      <a href="#events" data-nav="events"><span data-icon="events"></span>Журнал событий<span class="nav-dot"></span></a>
-      <a href="#database" data-nav="database" id="nav-item-database" style="display:none"><span data-icon="database"></span>База данных<span class="nav-count" id="db-nav-count">14</span></a>
-      <a href="#telegram" data-nav="telegram"><span data-icon="telegram"></span>Telegram-бот<span class="nav-count">TG</span></a>
-    </nav>
-    <div class="sidebar-bottom">
-      <div class="eco-note"><span data-icon="leaf"></span><strong>Меньше потерь.<br>Больше возможностей.</strong><p>Интеллектуальный контроль энергии и 3D-цифровой двойник каждого класса.</p></div>
-      <nav><a href="#settings" data-nav="settings"><span data-icon="settings"></span>Настройки и датчики</a><a href="#about" data-nav="about"><span data-icon="info"></span>О проекте</a></nav>
-      <div class="user" id="user-profile-trigger" role="button" tabindex="0" title="Нажмите, чтобы открыть профиль, роли RBAC или выйти"><span class="avatar" id="sidebar-avatar">Л</span><div><strong id="user-display-name">Лаборант · Криштиано Роналдо</strong><small id="user-display-role">Оператор ИИС · Корпус А</small></div><span class="user-dot"></span></div>
+    <!-- Вторая чистая строка: только рабочие разделы навигации -->
+    <div class="hw-subnav-wrap">
+      <nav class="hw-subnav" aria-label="Разделы системы">
+        <a href="#overview" data-nav="overview"><span data-icon="grid"></span>Обзор</a>
+        <a href="#rooms" data-nav="rooms"><span data-icon="door"></span>Кабинеты <b id="rooms-nav-count">6</b></a>
+        <a href="#analytics" data-nav="analytics"><span data-icon="chart"></span>Аналитика</a>
+        <a href="#ai-module" data-nav="ai-module"><span data-icon="chip"></span>ИИ-модуль</a>
+        <a href="#settings" data-nav="settings"><span data-icon="cube"></span>Датчики 3D</a>
+        <a href="#events" data-nav="events"><span data-icon="events"></span>Журнал</a>
+        <a href="#database" data-nav="database" id="nav-item-database" style="display:none"><span data-icon="database"></span>БД <b>14</b></a>
+        <a href="#telegram" data-nav="telegram"><span data-icon="telegram"></span>Telegram</a>
+      </nav>
     </div>
-  </aside>
-  <div class="workspace">
-    <header class="topbar"><div class="crumb"><button class="icon-button mobile-menu" id="mobile-menu" aria-label="Открыть меню"><span data-icon="menu"></span></button><span id="crumb-building">Учебный корпус А</span><span class="slash">/</span><strong id="breadcrumb">Обзор кампуса</strong></div><div class="topbar-right"><a href="#ai-module" class="tg-top-pill ai-top-pill" title="Открыть встроенный ИИ-модуль и методику расчёта"><span data-icon="chip"></span><b>ИИ-модуль</b></a><a href="https://t.me/energocampus_sku_bot" target="_blank" rel="noopener" class="tg-top-pill" title="Открыть @energocampus_sku_bot в Telegram"><span data-icon="telegram"></span><b>Telegram-бот</b></a><button type="button" class="demo-badge sb-top-pill" id="supabase-badge" title="Нажмите для настройки и проверки облачной БД Supabase (PostgreSQL 16)"><span id="sb-dot" class="sb-dot-indicator"></span><b id="sb-text">Supabase Cloud (Live)</b></button><span class="demo-badge db-schema-pill" id="db-mode-badge"><span class="sb-dot-indicator"></span><b>PostgreSQL 16 · 14 таблиц</b></span><button class="icon-button notification-button" id="notifications" aria-label="Открыть уведомления"><span data-icon="bell"></span><i></i></button><span class="avatar small" id="topbar-avatar" role="button" tabindex="0" title="Нажмите, чтобы открыть профиль">Л</span></div></header>
-    <main id="main" tabindex="-1"></main>
-    <footer class="page-footer"><span><span class="tiny-dot"></span>ЭнергоКампус <span class="muted">/</span> ИИС 6B06106 · СКУ им. М. Козыбаева</span><span id="footer-db-info">СУБД Supabase (PostgreSQL 16) · Реляционная схема: 14 таблиц в 3НФ</span></footer>
-  </div>
-  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div><aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden></aside>
+  </header>
+
+  <main class="hw-main" id="main" tabindex="-1"></main>
+
+  <footer class="hw-footer">
+    <span>ЭНЕРГОКАМПУС · СКУ им. М. Козыбаева</span>
+    <span id="footer-db-info">Supabase PostgreSQL 16 · 14 таблиц</span>
+  </footer>
+
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden></aside>
   <div class="toast" id="toast" role="status" hidden></div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="./model.js?v=12"></script><script src="./hardware3d.js?v=12"></script><script src="./app.js?v=12"></script>
-</body></html>
+  <script src="./model.js?v=13"></script>
+  <script src="./hardware3d.js?v=13"></script>
+  <script src="./app.js?v=13"></script>
+</body>
+</html>

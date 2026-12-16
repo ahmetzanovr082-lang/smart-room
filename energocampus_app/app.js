@@ -47,36 +47,19 @@ function initSupabase() {
 }
 
 function updateSupabaseBadge(status) {
-  const badge = document.getElementById('supabase-badge');
   const dot = document.getElementById('sb-dot');
   const text = document.getElementById('sb-text');
-  const modeBadge = document.getElementById('db-mode-badge');
-  if (modeBadge) {
-    modeBadge.innerHTML = '<span class="sb-dot-indicator"></span><b>PostgreSQL 16 · 14 таблиц</b>';
-  }
-  if (!badge || !dot || !text) return;
+  if (!dot || !text) return;
 
   if (status === 'connecting') {
-    badge.style.borderColor = '#f59e0b';
-    badge.style.color = '#fde68a';
-    badge.style.background = 'rgba(245,158,11,0.16)';
     dot.style.background = '#f59e0b';
-    text.textContent = 'Supabase (Синхронизация...)';
-    badge.title = 'Выполняется подключение к облачной СУБД Supabase (cvkslffnkjrejxtawxpt.supabase.co)';
+    text.textContent = 'Синхронизация...';
   } else if (status === 'error') {
-    badge.style.borderColor = '#f43f5e';
-    badge.style.color = '#fecdd3';
-    badge.style.background = 'rgba(244,63,94,0.16)';
     dot.style.background = '#f43f5e';
-    text.textContent = 'Supabase (Нет связи)';
-    badge.title = 'Не удалось связаться с облачной СУБД Supabase. Нажмите для диагностики подключения.';
+    text.textContent = 'Нет связи';
   } else {
-    badge.style.borderColor = 'rgba(52,211,153,0.45)';
-    badge.style.color = '#6ee7b7';
-    badge.style.background = 'rgba(16,185,129,0.14)';
     dot.style.background = '#34d399';
-    text.textContent = 'Supabase Cloud (Live)';
-    badge.title = `Облачная СУБД Supabase (PostgreSQL 16 · 14 таблиц в 3НФ${sbLastPingMs ? ' · ' + sbLastPingMs + ' мс' : ''}). Нажмите для диагностики связи.`;
+    text.textContent = sbLastPingMs ? `Синхр. · ${sbLastPingMs}мс` : 'Синхронизация';
   }
 }
 
@@ -552,8 +535,9 @@ async function syncFromSupabase(autoSeedIfEmpty = false) {
         recComment: activeRec && activeRec.operator_comment ? activeRec.operator_comment : ''
       };
     });
-    const extraRooms = state.rooms.filter(r => r.building && r.building !== 'A');
-    state.rooms = [...supabaseRooms, ...(extraRooms.length ? extraRooms : loadExtraBuildingsRooms())];
+    const customRooms = loadCustomRooms();
+    const extraRooms = state.rooms.filter(r => !r.custom && r.building && r.building !== 'A');
+    state.rooms = [...supabaseRooms, ...(extraRooms.length ? extraRooms : loadExtraBuildingsRooms()), ...customRooms];
 
     if (dbEvents) {
       state.events = dbEvents.map(e => ({
@@ -627,15 +611,37 @@ function loadExtraBuildingsRooms() {
   return makeExtraBuildingsSeed();
 }
 
+const DEFAULT_SENSORS_SPEC = { esp32: true, sct013: true, light: true, ds18b20: true, window: true, door: true };
+
+function loadCustomRooms() {
+  try {
+    const raw = localStorage.getItem('ec_custom_rooms_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function saveCustomRooms() {
+  try {
+    const customs = state.rooms.filter(r => r.custom);
+    localStorage.setItem('ec_custom_rooms_v1', JSON.stringify(customs));
+  } catch (e) {}
+}
+
 function saveExtraBuildingsRooms() {
   try {
-    const extras = state.rooms.filter(r => r.building && r.building !== 'A');
+    const extras = state.rooms.filter(r => !r.custom && r.building && r.building !== 'A');
     localStorage.setItem('ec_extra_buildings_rooms_v1', JSON.stringify(extras));
+    saveCustomRooms();
   } catch (e) {}
 }
 
 let activeBuilding = localStorage.getItem('ec_active_building') || 'A';
 if (!BUILDINGS_CATALOG.some(b => b.code === activeBuilding)) activeBuilding = 'A';
+let savingsHorizon = '4h'; // '4h' | 'day' | 'month'
 
 function getActiveBuildingObj() {
   return BUILDINGS_CATALOG.find(b => b.code === activeBuilding) || BUILDINGS_CATALOG[0];
@@ -649,38 +655,17 @@ function activeRooms() {
 function updateBuildingSwitcherUi() {
   const b = getActiveBuildingObj();
   const list = activeRooms();
-  if ($('#active-building-name')) $('#active-building-name').textContent = b.name;
-  if ($('#active-building-sub')) $('#active-building-sub').textContent = `${b.code === 'A' ? 'Supabase Live' : b.short} · ${list.length} каб.`;
-  if ($('#rooms-nav-count')) $('#rooms-nav-count').textContent = String(list.length);
-  if ($('#crumb-building')) $('#crumb-building').textContent = b.name;
-  const dd = $('#building-dropdown');
-  if (dd) {
-    dd.innerHTML = BUILDINGS_CATALOG.map(item => {
-      const cnt = item.code === 'ALL' ? state.rooms.length : state.rooms.filter(r => (r.building || 'A') === item.code).length;
-      return `<button type="button" class="building-option ${item.code === activeBuilding ? 'active' : ''}" data-select-building="${item.code}" role="option" aria-selected="${item.code === activeBuilding}">
-        <div><strong>${esc(item.name)}</strong><small>${esc(item.desc)}</small></div>
-        <span class="building-opt-badge">${cnt} каб.</span>
-      </button>`;
-    }).join('');
-    dd.querySelectorAll('[data-select-building]').forEach(btn => {
-      btn.onclick = () => {
-        activeBuilding = btn.dataset.selectBuilding;
-        localStorage.setItem('ec_active_building', activeBuilding);
-        floor = 'all';
-        analyticsRoom = 'all';
-        dd.hidden = true;
-        if ($('#building-switcher-btn')) $('#building-switcher-btn').setAttribute('aria-expanded', 'false');
-        updateBuildingSwitcherUi();
-        applyRoleUi();
-        render();
-        toast(`Выбран объект: ${getActiveBuildingObj().name}`);
-      };
-    });
+  if ($('#masthead-subtitle')) {
+    $('#masthead-subtitle').textContent = `${b.short.toUpperCase()} · ${list.length} КАБ. · SUPABASE`;
   }
+  if ($('#rooms-nav-count')) $('#rooms-nav-count').textContent = String(list.length);
+  document.querySelectorAll('#building-pills [data-building]').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.building === activeBuilding);
+  });
 }
 
 let state={
-  rooms:[...M.seed().map(r=>({...r,building:'A'})), ...loadExtraBuildingsRooms()],
+  rooms:[...M.seed().map(r=>({...r,building:'A',maxWindows:2,doorsCount:1,sensors:{...DEFAULT_SENSORS_SPEC}})), ...loadExtraBuildingsRooms(), ...loadCustomRooms()],
   settings:{...M.defaults},
   events:[],
   roleCode:(['laborant','energomanager','sysadmin'].includes(sessionStorage.getItem('ec_role'))?sessionStorage.getItem('ec_role'):'laborant'),
@@ -704,18 +689,16 @@ function isAdminUser(){
   return state.roleCode==='sysadmin';
 }
 const ROLE_INFO={
-  laborant:{title:'Лаборант · Криштиано Роналдо',label:'Оператор ИИС',letter:'Л'},
-  energomanager:{title:'Главный энергетик',label:'Энергетик · тарифы и БД',letter:'Э'},
-  sysadmin:{title:'Системный администратор',label:'Администратор ИИС · полный доступ',letter:'А'}
+  laborant:{title:'Лаборант · Криштиано Роналдо',short:'Криштиано Роналдо',label:'Оператор ИИС',letter:'Л'},
+  energomanager:{title:'Главный энергетик',short:'Энергетик',label:'Тарифы и БД',letter:'Э'},
+  sysadmin:{title:'Системный администратор',short:'Администратор',label:'Полный доступ',letter:'А'}
 };
 function applyRoleUi(){
   const info=ROLE_INFO[state.roleCode]||ROLE_INFO.laborant;
-  const bShort=getActiveBuildingObj().short;
-  document.querySelectorAll('.avatar').forEach(a=>a.textContent=info.letter);
-  if($('#user-display-name'))$('#user-display-name').textContent=info.title;
-  if($('#user-display-role'))$('#user-display-role').textContent=`${info.label} · ${bShort}`;
+  if($('#topbar-avatar'))$('#topbar-avatar').textContent=info.letter;
+  if($('#user-display-name'))$('#user-display-name').textContent=info.short;
   const navDb=$('#nav-item-database');
-  if(navDb)navDb.style.display=isPrivilegedUser()?'flex':'none';
+  if(navDb)navDb.style.display=isPrivilegedUser()?'inline-flex':'none';
 }
 function cell(v){return esc(v===null||v===undefined?'NULL':(typeof v==='object'?JSON.stringify(v):v));}
 function accessDenied(){
@@ -751,8 +734,8 @@ async function syncWithBackend(){
 }
 
 async function pushRoomTelemetry(r, noteText){
-  // Для дополнительных корпусов (Б, В) сохраняем локально в браузере (таблица rooms в Supabase хранит 6 аудиторий корпуса А)
-  if (r.building && r.building !== 'A') {
+  // Для пользовательских и доп. корпусов сохраняем локально в браузере
+  if (r.custom || (r.building && r.building !== 'A')) {
     saveExtraBuildingsRooms();
     return true;
   }
@@ -800,18 +783,54 @@ async function pushRoomTelemetry(r, noteText){
   }
 }
 
-function heading(title,sub,actions=''){return `<div class="page-heading"><div><div class="eyebrow">ЭНЕРГИЯ ПОД КОНТРОЛЕМ</div><h1>${title}</h1><p>${sub}</p></div><div class="heading-actions">${actions}</div></div>`;}
-function dateButton(){return `<span class="date-pill">${icon('clock')}${new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</span>`;}
-function metrics(){
-  const roomsList=activeRooms();
-  const s=M.summary(roomsList,state.settings);
-  const tariff=Number(state.settings.tariffKzt||32.5);
-  return `<div class="metrics">
-<article class="metric metric-clickable" id="metric-power-card" title="Нажмите для перехода к списку кабинетов"><div class="metric-label">Расчётная мощность<span class="metric-icon">${icon('bolt')}</span></div><div class="metric-value">${num(s.kw,2)}<span>кВт</span></div><div class="metric-footer"><span class="green-dot"></span>${s.online} из ${roomsList.length} контроллеров на связи ${icon('arrow')}</div></article>
-<article class="metric metric-clickable" id="metric-pcs-card" title="Нажмите для перехода к списку кабинетов"><div class="metric-label">Включено компьютеров<span class="metric-icon">${icon('pc')}</span></div><div class="metric-value">${s.pcs}<span>/ ${s.total}</span></div><div class="metric-footer">${s.unknown} ПК без актуальных данных ${icon('arrow')}</div></article>
-<article class="metric metric-clickable" id="metric-alerts-card" title="Нажмите для фильтрации кабинетов, требующих внимания"><div class="metric-label">Требуют внимания<span class="metric-icon amber-icon">${icon('warning')}</span></div><div class="metric-value">${new Set(s.alerts.map(a=>a.room)).size}<span>кабинета</span></div><div class="metric-footer"><span class="amber-dot"></span>${s.alerts.length} активных предупреждения ${icon('arrow')}</div></article>
-<article class="metric metric-green metric-clickable" id="metric-saving-card" title="Нажмите для перехода к ИИ-модулю и методике расчёта экономии"><div class="metric-label">Потенциал экономии<span class="metric-icon">${icon('leaf')}</span></div><div class="metric-value">${num(s.idle,2)}<span>кВт·ч / час</span></div><div class="metric-footer">≈ ${num(s.idle*tariff,0)} тг/ч (за 4 ч: ${num(s.idle*4*tariff,0)} тг) ${icon('arrow')}</div></article></div>`;
+function heading(title,sub,actions=''){
+  const words = String(title || '').split(' ');
+  const splitAt = Math.max(1, Math.ceil(words.length / 2));
+  const p1 = words.slice(0, splitAt).join(' ');
+  const p2 = words.slice(splitAt).join(' ');
+  return `<div class="hw-hero"><div><span class="hw-kicker">${esc(getActiveBuildingObj().name.toUpperCase())} · TELEMETRY</span><h1>${esc(p1)}${p2 ? ` <span>${esc(p2)}</span>` : ''}</h1>${sub ? `<p>${esc(sub)}</p>` : ''}</div><div class="hw-hero-right">${actions}</div></div>`;
 }
+function dateButton(){return '';}
+
+// Универсальная круговая диаграмма (SVG Donut Chart) в космическом стиле
+function svgDonut(segments, centerTop, centerSub) {
+  const R = 46, CX = 64, CY = 64, C = 2 * Math.PI * R;
+  const total = segments.reduce((acc, s) => acc + Math.max(0, Number(s.val || 0)), 0);
+  let offset = 0;
+  const arcs = total > 0
+    ? segments.map(seg => {
+        const v = Math.max(0, Number(seg.val || 0));
+        const len = (v / total) * C;
+        const dash = `${len.toFixed(2)} ${(C - len).toFixed(2)}`;
+        const rot = -90 + (offset / total) * 360;
+        offset += v;
+        return `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${seg.color}" stroke-width="11" stroke-dasharray="${dash}" stroke-linecap="butt" transform="rotate(${rot.toFixed(2)} ${CX} ${CY})"/>`;
+      }).join('')
+    : `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#1E212E" stroke-width="11"/>`;
+
+  const legend = segments.map(seg => {
+    const pct = total > 0 ? Math.round((Math.max(0, Number(seg.val || 0)) / total) * 100) : 0;
+    return `<div class="donut-legend-row"><span><i style="background:${seg.color}"></i>${esc(seg.label)}</span><strong>${seg.display || (pct + '%')}</strong></div>`;
+  }).join('');
+
+  return `<div class="donut-wrap">
+    <svg class="donut-svg" viewBox="0 0 128 128" role="img" aria-label="${esc(centerTop)}">
+      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#171A26" stroke-width="11"/>
+      ${arcs}
+      <text x="${CX}" y="${CY - 2}" text-anchor="middle" fill="#F6F7FB" font-family="Syne,sans-serif" font-size="16" font-weight="700">${esc(centerTop)}</text>
+      <text x="${CX}" y="${CY + 14}" text-anchor="middle" fill="#9498AC" font-family="JetBrains Mono,monospace" font-size="9">${esc(centerSub)}</text>
+    </svg>
+    <div class="donut-legend">${legend}</div>
+  </div>`;
+}
+
+function horizonMultiplier() {
+  if (savingsHorizon === 'day') return { h: 8, label: 'Сутки (8 ч)' };
+  if (savingsHorizon === 'month') return { h: 88, label: 'Месяц (22×4 ч)' };
+  return { h: 4, label: '4 часа' };
+}
+
+function metrics(){ return ''; }
 const profiles={day:{current:[.25,.22,.2,.2,.2,.25,.3,.65,2.4,3.8,3.2,4.1,3.5,4.4,3.5,3.2,2.5,1.7,1.2,.5,.3,.25,.23,.2],base:[.8,.8,.7,.7,.7,.8,.9,1.6,3.2,4.8,4.2,5.3,4.6,5.4,4.6,4.2,3.6,2.8,2.3,1.6,1.4,1.2,1.1,.9],labels:['00:00','04:00','08:00','12:00','16:00','20:00','23:00'],unit:'кВт',title:'Потребление за сутки'},week:{current:[24,28,26,30,22,9,7],base:[34,38,35,41,33,16,13],labels:['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],unit:'кВт·ч',title:'Потребление за неделю'}};
 function getScaledProfile(){
   const raw = profiles[period];
@@ -852,32 +871,263 @@ function chartCard(withRoomSelect=false){
 }
 function alertPanel(){const a=M.alerts(activeRooms(),state.settings);return `<section class="panel alert-panel"><div class="panel-heading"><h2>Обратите внимание <span class="count-badge">${a.length}</span></h2><span class="status-orbit">${icon('bell')}</span></div><div class="alert-list">${a.length?a.slice(0,3).map(x=>`<button class="alert-item" data-open="${x.room}"><span class="alert-symbol ${x.severity==='neutral'?'neutral':''}">${icon(x.type==='offline'?'offline':x.type==='temperature'?'temp':'bolt')}</span><span><strong>Кабинет ${x.room}</strong><span>${x.title}</span><small>${x.description}</small></span>${icon('arrow')}</button>`).join(''):`<div class="all-clear">${icon('check')}Все кабинеты в порядке</div>`}</div><button class="panel-link" data-alerts>Все предупреждения ${icon('arrow')}</button></section>`;}
 function buildingLetterRu(code){return ({A:'А',B:'Б',C:'В'}[String(code||'A').toUpperCase()])||String(code||'А');}
-function roomCard(r){const a=M.alerts([r],state.settings),n=r.computers.filter(Boolean).length,kw=M.power(r,state.settings),status=!r.online?'Нет связи':a.length?'Требует внимания':r.occupied?'Идёт занятие':'Всё в порядке';return `<button class="room-card ${!r.online?'room-offline':a.length?'room-warning':''}" data-open="${r.id}"><div class="room-top"><span class="room-number">${icon('door')}<strong>${r.id}</strong></span><span class="badge ${!r.online?'badge-gray':a.length?'badge-amber':r.occupied?'badge-blue':'badge-green'}"><i></i>${status}</span></div><div class="room-name">${r.name} · Корпус ${buildingLetterRu(r.building)}</div><div class="room-sensors"><div><span>${icon('pc')}Компьютеры</span><strong>${r.online?`${n}<small> / ${r.total}</small>`:'—'}</strong></div><div><span>${icon('light')}Освещение</span><strong class="${r.online&&r.light?'on-value':''}">${r.online?(r.light?'Включено':'Выключено'):'—'}</strong></div><div><span>${icon('temp')}Температура</span><strong class="${r.online&&(r.temp<state.settings.minTemp||r.temp>state.settings.maxTemp)?'text-amber':''}">${r.online?num(r.temp)+'°C':'—'}</strong></div></div><div class="room-mini"><span>${icon('door')}${r.online?(r.door?'Открыта':'Закрыта'):'Нет данных'}</span><span class="${r.online&&r.windows?'text-amber':''}">${icon('window')}${r.online?(r.windows?'Окно открыто':'Окна закрыты'):'Нет данных'}</span></div><div class="room-bottom"><span>${icon('bolt')}<strong>${kw===null?'—':num(kw,2)}</strong>${kw===null?'Нет телеметрии':'кВт'}</span><span>${icon('cube')}3D · ${r.floor} эт. ${icon('arrow')}</span></div></button>`;}
+function roomCard(r){
+  const a=M.alerts([r],state.settings),n=r.computers.filter(Boolean).length,kw=M.power(r,state.settings);
+  const xai=M.explainRoom(r,state.settings);
+  const maxW=Number(r.maxWindows||2), dCnt=Number(r.doorsCount||1);
+  const status=!r.online?'Нет связи':a.length?'Потери':r.occupied?'Занятие':'Норма';
+  return `<button class="room-card ${!r.online?'room-offline':a.length?'room-warning':''}" data-open="${r.id}"><div class="room-top"><span class="room-number">${icon('door')}<strong>${r.id}</strong></span><span class="badge ${!r.online?'badge-gray':a.length?'badge-amber':r.occupied?'badge-blue':'badge-green'}"><i></i>${status}</span></div><div class="room-name">${esc(r.name)} · Корпус ${buildingLetterRu(r.building)}</div><div class="room-sensors"><div><span>${icon('pc')}Компьютеры</span><strong>${r.online?`${n} / ${r.total}`:'—'}</strong></div><div><span>${icon('light')}Свет</span><strong class="${r.online&&r.light?'on-value':''}">${r.online?(r.light?'Вкл':'Выкл'):'—'}</strong></div><div><span>${icon('temp')}Температура</span><strong class="${r.online&&(r.temp<state.settings.minTemp||r.temp>state.settings.maxTemp)?'text-amber':''}">${r.online?num(r.temp)+' °C':'—'}</strong></div></div><div class="room-mini"><span>Окна: ${r.online?`${r.windows}/${maxW}`:'—'}</span><span>Двери: ${dCnt}</span><span>Экономия: ${r.online?num(xai.savingKzt4h,0)+' ₸':'0 ₸'}</span></div><div class="room-bottom"><span><strong>${kw===null?'—':num(kw,2)}</strong>${kw===null?'нет связи':'кВт'}</span><span>3D · ${r.floor} эт. →</span></div></button>`;
+}
 function filteredRooms(){return activeRooms().filter(r=>(floor==='all'||Number(r.floor)===Number(floor))&&(!query||`${r.id} ${r.name}`.toLowerCase().includes(query.toLowerCase()))&&(filter==='all'||(filter==='attention'&&M.alerts([r],state.settings).length)||(filter==='active'&&r.online&&r.occupied)||(filter==='free'&&r.online&&!r.occupied)));}
 function roomsSection(full=false){
   const baseRooms=activeRooms();
   const list=filteredRooms();
   const floorNums=[...new Set([1,2,3,4,...baseRooms.map(r=>Number(r.floor)||2)])].sort((a,b)=>a-b);
-  return `<section class="rooms-section"><div class="rooms-title"><div><h2>${full?'Все кабинеты':'Состояние кабинетов'} <span class="plain-count">${baseRooms.length}</span></h2><p>${esc(getActiveBuildingObj().name)} — нажмите на любой кабинет, чтобы открыть 3D-класс, сменить этаж или управлять ПК</p></div><div class="room-tools"><label class="search-box">${icon('search')}<input id="room-search" placeholder="Найти кабинет" aria-label="Найти кабинет" value="${esc(query)}"></label><select id="floor-filter" aria-label="Этаж"><option value="all" ${floor==='all'?'selected':''}>Все этажи</option>${floorNums.map(fn=>`<option value="${fn}" ${String(floor)===String(fn)?'selected':''}>${fn} этаж</option>`).join('')}</select></div></div><div class="floor-pills-bar" role="group" aria-label="Переключение этажей"><span class="floor-pill-label">Этаж:</span><button type="button" class="floor-pill-btn ${floor==='all'?'active':''}" data-floor-pill="all">Все этажи (${baseRooms.length})</button>${floorNums.map(fn=>{const cnt=baseRooms.filter(r=>Number(r.floor)===fn).length;return `<button type="button" class="floor-pill-btn ${String(floor)===String(fn)?'active':''}" data-floor-pill="${fn}">${fn} этаж (${cnt})</button>`;}).join('')}</div><div class="room-tabs" role="group" aria-label="Состояние кабинетов">${[['all','Все кабинеты'],['attention','Требуют внимания'],['active','Идёт занятие'],['free','Свободные']].map(([v,l])=>`<button class="${filter===v?'active':''}" data-filter="${v}">${l}${v==='attention'?`<span>${new Set(M.alerts(baseRooms,state.settings).map(a=>a.room)).size}</span>`:''}</button>`).join('')}</div><div class="room-grid" id="room-grid">${list.length?list.map(roomCard).join(''):'<div class="empty-state">На этом этаже или по текущему фильтру кабинеты не найдены. Выберите другой этаж или сбросьте поиск.</div>'}</div></section>`;
+  return `<section class="rooms-section">
+    <div class="rooms-toolbar">
+      <div class="floor-pills-bar" role="group" aria-label="Этажи">
+        <button type="button" class="floor-pill-btn ${floor==='all'?'active':''}" data-floor-pill="all">Все этажи (${baseRooms.length})</button>
+        ${floorNums.map(fn=>{const cnt=baseRooms.filter(r=>Number(r.floor)===fn).length;return `<button type="button" class="floor-pill-btn ${String(floor)===String(fn)?'active':''}" data-floor-pill="${fn}">${fn} эт. (${cnt})</button>`;}).join('')}
+      </div>
+      <div class="room-tools">
+        <label class="search-box">${icon('search')}<input id="room-search" placeholder="Поиск кабинета..." aria-label="Поиск кабинета" value="${esc(query)}"></label>
+        <button type="button" class="hw-btn hw-btn-primary" data-add-room-open>+ Кабинет</button>
+      </div>
+    </div>
+    <div class="room-tabs" role="group" aria-label="Фильтр">
+      ${[['all','Все'],['attention','Потери'],['active','Идёт пара'],['free','Свободные']].map(([v,l])=>`<button class="${filter===v?'active':''}" data-filter="${v}">${l}${v==='attention'?`<span>${new Set(M.alerts(baseRooms,state.settings).map(a=>a.room)).size}</span>`:''}</button>`).join('')}
+    </div>
+    <div class="room-grid" id="room-grid">${list.length?list.map(roomCard).join(''):'<div class="empty-state">Кабинеты не найдены. Нажмите «+ Кабинет» или выберите другой этаж.</div>'}</div>
+  </section>`;
 }
-function overview(){return heading(`Обзор: ${getActiveBuildingObj().name}`,'Цифровой двойник корпусов и этажей. Замечайте потери, управляйте ПК в 3D и оценивайте экономию с ИИ.',dateButton()+`<a class="button primary" href="#ai-module">${icon('chip')}ИИ-модуль и расчёт</a><button class="button" data-export>${icon('download')}Отчёт</button>`)+metrics()+`<div class="insight-row">${chartCard(false)}${alertPanel()}</div>`+roomsSection();}
+
+function overview(){
+  const roomsList = activeRooms();
+  const s = state.settings;
+  const sum = M.summary(roomsList, s);
+  const tariff = Number(s.tariffKzt || 32.5);
+  const hz = horizonMultiplier();
+
+  let pcKwTotal = 0, lightKwTotal = 0, idlePcKw = 0, idleLightKw = 0;
+  roomsList.forEach(r => {
+    if (!r.online) return;
+    const pkw = (r.computers.filter(Boolean).length * Number(s.pcWatts || 150)) / 1000;
+    const lkw = r.light ? Number(s.lightWatts || 120) / 1000 : 0;
+    pcKwTotal += pkw;
+    lightKwTotal += lkw;
+    if (!r.occupied) { idlePcKw += pkw; idleLightKw += lkw; }
+  });
+  const capKw = Math.max(0.1, (sum.total * Number(s.pcWatts || 150) + roomsList.length * Number(s.lightWatts || 120)) / 1000);
+  const freeCapKw = Math.max(0, capKw - pcKwTotal - lightKwTotal);
+  const onlinePct = roomsList.length ? Math.round((sum.online / roomsList.length) * 100) : 100;
+  const savingKwh = sum.idle * hz.h;
+  const savingKzt = savingKwh * tariff;
+
+  const loadDonut = svgDonut([
+    { label: 'Компьютеры', val: pcKwTotal, color: '#8B5CF6', display: `${num(pcKwTotal,2)} кВт` },
+    { label: 'Освещение', val: lightKwTotal, color: '#38BDF8', display: `${num(lightKwTotal,2)} кВт` },
+    { label: 'Резерв сети', val: freeCapKw, color: '#202435', display: `${num(freeCapKw,1)} кВт` }
+  ], num(sum.kw, 2), 'кВт факт');
+
+  const savingDonut = svgDonut([
+    { label: 'Потери ПК', val: idlePcKw * hz.h, color: '#34D399', display: `${num(idlePcKw * hz.h, 2)} кВт·ч` },
+    { label: 'Потери свет', val: idleLightKw * hz.h, color: '#C7B8FF', display: `${num(idleLightKw * hz.h, 2)} кВт·ч` },
+    { label: 'Штатная', val: Math.max(0.01, (sum.kw - sum.idle) * hz.h), color: '#202435', display: `${num(Math.max(0, (sum.kw - sum.idle) * hz.h), 1)} кВт·ч` }
+  ], `${num(savingKzt, 0)} ₸`, hz.label);
+
+  const surgeSvg = `<svg id="lightning-surge-svg" viewBox="0 0 340 165" style="width:100%;height:155px;overflow:visible" role="img" aria-label="Диагностика сети">
+    <defs><radialGradient id="bolt-halo" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.45"/><stop offset="55%" stop-color="#38BDF8" stop-opacity="0.16"/><stop offset="100%" stop-color="#030305" stop-opacity="0"/></radialGradient></defs>
+    <line x1="16" y1="42" x2="324" y2="42" stroke="#1E212E"/><line x1="16" y1="84" x2="324" y2="84" stroke="#1E212E"/><line x1="16" y1="126" x2="324" y2="126" stroke="#1E212E"/>
+    <circle cx="170" cy="84" r="68" fill="url(#bolt-halo)"/>
+    <path id="surge-wave-path" d="M 16 102 L 62 102 L 78 62 L 96 118 L 118 80 L 140 96 L 170 84 L 204 66 L 224 114 L 246 54 L 266 98 L 324 98" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-opacity="0.82" stroke-linejoin="round"/>
+    <path d="M 182 22 L 146 86 H 174 L 158 144 L 198 78 H 170 L 182 22 Z" fill="#C7B8FF" stroke="#38BDF8" stroke-width="1.4" stroke-linejoin="round"/>
+    <circle cx="78" cy="62" r="3.5" fill="#38BDF8"/><circle cx="246" cy="54" r="3.5" fill="#C7B8FF"/>
+  </svg>`;
+
+  const horizonTabs = `<div class="hw-timeframe" role="tablist" aria-label="Горизонт расчёта">
+    <button type="button" class="${savingsHorizon==='4h'?'active':''}" data-horizon="4h">4 часа</button>
+    <button type="button" class="${savingsHorizon==='day'?'active':''}" data-horizon="day">Сутки</button>
+    <button type="button" class="${savingsHorizon==='month'?'active':''}" data-horizon="month">Месяц</button>
+  </div>`;
+
+  return `<section>
+    <div class="hw-hero">
+      <div>
+        <span class="hw-kicker">${esc(getActiveBuildingObj().name.toUpperCase())} · ${roomsList.length} АУДИТОРИЙ · ${sum.total} ПК</span>
+        <h1>ТЕЛЕМЕТРИЯ И<br><span>ЭКОНОМИЯ ЭНЕРГИИ</span></h1>
+      </div>
+      <div class="hw-hero-right">
+        ${horizonTabs}
+        <button type="button" class="hw-btn hw-btn-outline" data-export>${icon('download')} CSV</button>
+      </div>
+    </div>
+
+    <div class="hw-cards-3">
+      <article class="hw-card">
+        <div class="hw-card-visual">
+          <span class="hw-tag">НАГРУЗКА · КРУГОВАЯ</span>
+          ${loadDonut}
+        </div>
+        <div class="hw-card-body">
+          <div>
+            <span class="hw-card-label">ТЕКУЩАЯ МОЩНОСТЬ</span>
+            <div class="hw-card-value">${num(sum.kw, 2)}<small>кВт</small></div>
+            <p class="hw-card-sub">Активно ${sum.pcs} из ${sum.total} ПК · свет ${num(lightKwTotal, 2)} кВт</p>
+          </div>
+          <button type="button" class="hw-card-link" data-goto="analytics">Аналитика и графики →</button>
+        </div>
+      </article>
+
+      <article class="hw-card">
+        <div class="hw-card-visual">
+          <span class="hw-tag cyan">ЭКОНОМИЯ · ${esc(hz.label.toUpperCase())}</span>
+          ${savingDonut}
+        </div>
+        <div class="hw-card-body">
+          <div>
+            <span class="hw-card-label">ПОТЕНЦИАЛ ЭКОНОМИИ</span>
+            <div class="hw-card-value violet">${num(savingKzt, 0)} ₸</div>
+            <p class="hw-card-sub">${num(savingKwh, 2)} кВт·ч при тарифе ${num(tariff, 2)} ₸/кВт·ч</p>
+          </div>
+          <button type="button" class="hw-card-link cyan" data-goto="ai-module">Формулы и ИИ-модуль →</button>
+        </div>
+      </article>
+
+      <article class="hw-card">
+        <div class="hw-card-visual">
+          <span class="hw-tag white">ДИАГНОСТИКА ESP32</span>
+          ${surgeSvg}
+        </div>
+        <div class="hw-card-body">
+          <div>
+            <span class="hw-card-label">УЗЛЫ НА СВЯЗИ</span>
+            <div class="hw-card-value cyan">${onlinePct}%</div>
+            <p class="hw-card-sub">${sum.online} из ${roomsList.length} онлайн · тревог: ${sum.alerts.length}</p>
+          </div>
+          <button type="button" class="hw-card-link" id="card-run-diag">Запустить тест сети →</button>
+        </div>
+      </article>
+    </div>
+
+    <div class="hw-split-12">
+      <section class="panel">
+        <div class="panel-heading">
+          <div><h2>Быстрое управление</h2><p>Нажмите на кабинет для 3D или кнопку питания</p></div>
+          <span class="hw-mono-status">${sum.online} ONLINE</span>
+        </div>
+        <div class="socket-list">
+          ${roomsList.slice(0, 6).map(r => {
+            const al = M.alerts([r], s);
+            const kw = M.power(r, s);
+            const n = r.computers.filter(Boolean).length;
+            const ringCls = !r.online ? 'off' : (al.length ? 'warn' : 'ok');
+            const hasLoad = r.online && (n > 0 || r.light);
+            return `<div class="socket-item">
+              <button type="button" class="socket-item-left" data-open="${r.id}" style="flex:1;text-align:left">
+                <span class="socket-ring ${ringCls}">${icon('bolt')}</span>
+                <div class="socket-item-info">
+                  <strong>Кабинет ${esc(r.id)} · ${esc(r.name)}</strong>
+                  <small>${r.floor} эт. · ${r.online ? `${n}/${r.total} ПК · ${r.light ? 'свет вкл' : 'свет выкл'}` : 'OFFLINE (NFR-2)'}</small>
+                </div>
+              </button>
+              <div class="socket-item-right">
+                <span class="socket-kw">${kw === null ? '—' : num(kw, 2) + ' кВт'}</span>
+                <button type="button" class="socket-quick-toggle" data-quick-toggle="${r.id}" ${!r.online ? 'disabled' : ''}>${hasLoad ? 'Выкл' : 'Вкл'}</button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading">
+          <div><h2>Реестр аудиторий</h2><p>Нажмите на строку, чтобы открыть 3D и расчёт экономии</p></div>
+          <span class="hw-mono-status violet">LIVE · ${esc(hz.label)}</span>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Кабинет</th>
+                <th>Этаж / Окна</th>
+                <th class="text-right">ПК</th>
+                <th class="text-right">Нагрузка</th>
+                <th class="text-right">Экономия</th>
+                <th class="text-right">Статус</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${roomsList.map(r => {
+                const xai = M.explainRoom(r, s);
+                const kw = M.power(r, s);
+                const n = r.computers.filter(Boolean).length;
+                const al = M.alerts([r], s);
+                const savKzt = r.online ? xai.saving1h * hz.h * tariff : 0;
+                const stBadge = !r.online ? '<span class="badge badge-gray">Offline</span>'
+                  : (al.length ? '<span class="badge badge-amber">Потери</span>'
+                  : (r.occupied ? '<span class="badge badge-blue">Пара</span>' : '<span class="badge badge-green">Норма</span>'));
+                return `<tr class="row-click" data-open="${r.id}">
+                  <td><strong>Каб. ${esc(r.id)}</strong><div style="font-size:11px;color:var(--muted)">${esc(r.name)}</div></td>
+                  <td class="mono">${r.floor} эт. · ${r.online ? r.windows : '—'}/${r.maxWindows || 2} окн.</td>
+                  <td class="mono text-right">${r.online ? `${n}/${r.total}` : '—'}</td>
+                  <td class="mono text-right">${kw === null ? '—' : num(kw, 2) + ' кВт'}</td>
+                  <td class="mono text-right" style="color:var(--emerald)">${num(savKzt, 0)} ₸</td>
+                  <td class="text-right">${stBadge}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </section>`;
+}
+
 function analytics(){
-  const roomsList=activeRooms();
-  const s=M.summary(roomsList,state.settings);
-  const tariff=Number(state.settings.tariffKzt||32.5);
-  const vals=roomsList.filter(r=>r.online).sort((a,b)=>M.power(b,state.settings)-M.power(a,state.settings));
-  const selectedRoomObj = analyticsRoom!=='all' ? roomsList.find(r=>r.id===analyticsRoom) : null;
-  const targetIdleKw = selectedRoomObj ? (selectedRoomObj.online && !selectedRoomObj.occupied ? M.power(selectedRoomObj,state.settings) : 0) : s.idle;
-  const targetSavings4h = targetIdleKw * 4;
-  const targetKzt4h = targetSavings4h * tariff;
-  const gm = state.modelInfo?.metrics?.gbr_model || {MAE_kw:0.0413,RMSE_kw:0.1030,MAPE_active_pct:17.36,R2_score:0.9580};
-  const rm = state.modelInfo?.metrics?.ridge_baseline || {MAE_kw:0.0615,RMSE_kw:0.1329,MAPE_active_pct:22.42,R2_score:0.9300};
-  return heading('Аналитика энергопотребления','Нагрузка по кабинетам, интеллектуальная оценка и потенциал экономии в кВт·ч и тенге.',`<a class="button primary" href="#ai-module">${icon('chip')}Как считается экономия?</a><button class="button" id="adapt-model-btn">${icon('chip')}Адаптировать модель ИИ</button><button class="button" data-export>${icon('download')}Скачать CSV</button>`)
-    +metrics()
-    +chartCard(true)
-    +`<div class="analytics-lower"><section class="panel"><div class="panel-heading"><div><h2>Нагрузка по кабинетам (${esc(getActiveBuildingObj().short)})</h2><p>Расчёт по текущему состоянию устройств и модели ИИ (${esc(state.modelInfo.version_tag)})</p></div></div><div class="bars">${vals.map(r=>`<button class="bar-row" data-open="${r.id}"><strong>Кабинет ${r.id}</strong><span class="bar-track"><i style="width:${Math.max(1,M.power(r,state.settings)/Math.max(s.kw,0.01)*100)}%"></i></span><span>${num(M.power(r,state.settings),2)} кВт</span></button>`).join('')}</div></section><section class="panel saving-card"><span class="large-leaf">${icon('leaf')}</span><h2>Что можно сэкономить? (${analyticsRoom==='all'?esc(getActiveBuildingObj().short):'Каб. '+analyticsRoom})</h2><p>При отключении техники в свободных аудиториях по рекомендации ИИС:</p><div class="saving-number">${num(targetSavings4h,2)} <span>кВт·ч за 4 часа (по ${num(targetIdleKw,2)} кВт·ч/ч)</span></div><div class="kzt-pill">≈ ${num(targetKzt4h,0)} тг за 4 ч (${num(targetIdleKw*tariff,1)} тг/ч при тарифе ${num(tariff,2)} тг/кВт·ч)</div><p class="small-text">Расчёт выполнен по формуле (1.1): ΔC = ΔW · C_тар. Подробный разбор всех формул и датчиков — в разделе «ИИ-модуль и расчёт».</p></section></div>`
-    +`<section class="panel metrics-table-box"><div class="panel-heading" style="padding:0 0 12px"><div><h2>Верификация регрессионной модели ИИ (scikit-learn)</h2><p>Сравнение ансамбля GradientBoostingRegressor и линейной регрессии Ridge на синтетической выборке (14 суток, 2016 точек)</p></div><span class="badge badge-green">Активна: ${esc(state.modelInfo.version_tag)}</span></div><div class="table-scroll" style="margin-top:8px"><table><thead><tr><th>Модель прогнозирования базовой нагрузки f_ML(X)</th><th>MAE, кВт</th><th>RMSE, кВт</th><th>MAPE (актив.), %</th><th>Коэффициент детерминации R²</th></tr></thead><tbody><tr><td><strong>GradientBoostingRegressor (основная модель ИИС)</strong></td><td>${num(gm.MAE_kw,4)}</td><td>${num(gm.RMSE_kw,4)}</td><td>${num(gm.MAPE_active_pct,2)} %</td><td>${num(gm.R2_score,4)}</td></tr><tr><td>Ridge Regression (базовая линейная модель сравнения)</td><td>${num(rm.MAE_kw,4)}</td><td>${num(rm.RMSE_kw,4)}</td><td>${num(rm.MAPE_active_pct,2)} %</td><td>${num(rm.R2_score,4)}</td></tr></tbody></table></div></section>`
-    +`<div class="note">${icon('info')}Текущая мощность рассчитана по модели: ПК — ${state.settings.pcWatts} Вт, освещение кабинета — ${state.settings.lightWatts} Вт, тариф — ${num(tariff,2)} тг/кВт·ч. Временные ряды являются синтетическими демонстрационными данными и не выдаются за показания физических счётчиков.</div>`;
+  const roomsList = activeRooms();
+  const s = M.summary(roomsList, state.settings);
+  const tariff = Number(state.settings.tariffKzt || 32.5);
+  const vals = roomsList.filter(r => r.online).sort((a, b) => M.power(b, state.settings) - M.power(a, state.settings));
+  const gm = state.modelInfo?.metrics?.gbr_model || { MAE_kw: 0.0413, RMSE_kw: 0.1030, MAPE_active_pct: 17.36, R2_score: 0.9580 };
+  const rm = state.modelInfo?.metrics?.ridge_baseline || { MAE_kw: 0.0615, RMSE_kw: 0.1329, MAPE_active_pct: 22.42, R2_score: 0.9300 };
+
+  const palette = ['#8B5CF6', '#38BDF8', '#34D399', '#C7B8FF', '#F59E0B', '#F43F5E'];
+  const roomDonutSegs = vals.slice(0, 6).map((r, idx) => ({
+    label: `Каб. ${r.id}`,
+    val: M.power(r, state.settings) || 0,
+    color: palette[idx % palette.length],
+    display: `${num(M.power(r, state.settings), 2)} кВт`
+  }));
+
+  let idlePcsKw = 0, idleLightKw = 0;
+  roomsList.forEach(r => {
+    if (!r.online || r.occupied) return;
+    idlePcsKw += (r.computers.filter(Boolean).length * Number(state.settings.pcWatts || 150)) / 1000;
+    idleLightKw += r.light ? Number(state.settings.lightWatts || 120) / 1000 : 0;
+  });
+  const lossDonut = svgDonut([
+    { label: 'Забытые ПК', val: idlePcsKw * 4, color: '#F43F5E', display: `${num(idlePcsKw * 4 * tariff, 0)} ₸` },
+    { label: 'Свет в пустых', val: idleLightKw * 4, color: '#C7B8FF', display: `${num(idleLightKw * 4 * tariff, 0)} ₸` },
+    { label: 'Полезная нагр.', val: Math.max(0.01, (s.kw - s.idle) * 4), color: '#202435', display: `${num(Math.max(0, (s.kw - s.idle) * 4), 1)} кВт·ч` }
+  ], `${num(s.idle * 4 * tariff, 0)} ₸`, 'за 4 ч');
+
+  return heading('Аналитика и графики', 'Круговые диаграммы распределения нагрузки, суточный профиль и точность модели ИИ.',
+    `<button class="hw-btn hw-btn-outline" id="adapt-model-btn">${icon('chip')}Адаптировать ИИ</button><button class="hw-btn hw-btn-primary" data-export>${icon('download')}Скачать CSV</button>`)
+    + `<div class="analytics-grid-2" style="margin-top:0;margin-bottom:20px">
+        <section class="panel panel-pad">
+          <div style="margin-bottom:14px"><span class="hw-card-label">КРУГОВАЯ ДИАГРАММА</span><h2 style="font-family:var(--font-display);font-size:17px;text-transform:uppercase;margin-top:4px">Распределение мощности по кабинетам</h2></div>
+          ${svgDonut(roomDonutSegs, num(s.kw, 2), 'кВт всего')}
+        </section>
+        <section class="panel panel-pad">
+          <div style="margin-bottom:14px"><span class="hw-card-label">СТРУКТУРА ПОТЕРЬ И ЭКОНОМИИ</span><h2 style="font-family:var(--font-display);font-size:17px;text-transform:uppercase;margin-top:4px">Откуда берётся экономия (4 ч)</h2></div>
+          ${lossDonut}
+        </section>
+      </div>`
+    + chartCard(true)
+    + `<div class="analytics-grid-2">
+        <section class="panel"><div class="panel-heading"><div><h2>Нагрузка по классам</h2><p>Нажмите на строку для перехода в 3D</p></div></div><div class="bars">${vals.map(r=>`<button class="bar-row" data-open="${r.id}"><strong>Кабинет ${r.id}</strong><span class="bar-track"><i style="width:${Math.max(2,M.power(r,state.settings)/Math.max(s.kw,0.01)*100)}%"></i></span><span>${num(M.power(r,state.settings),2)} кВт</span></button>`).join('')}</div></section>
+        <section class="panel"><div class="panel-heading"><div><h2>Метрики модели ИИ</h2><p>2 016 точек · 14 суток</p></div><span class="badge badge-green">${esc(state.modelInfo.version_tag)}</span></div><div class="table-scroll"><table><thead><tr><th>Модель</th><th>MAE</th><th>RMSE</th><th>R²</th></tr></thead><tbody><tr><td><strong>GBR v1.2</strong></td><td class="mono">${num(gm.MAE_kw,4)}</td><td class="mono">${num(gm.RMSE_kw,4)}</td><td class="mono" style="color:var(--emerald)">${num(gm.R2_score,4)}</td></tr><tr><td>Ridge</td><td class="mono">${num(rm.MAE_kw,4)}</td><td class="mono">${num(rm.RMSE_kw,4)}</td><td class="mono">${num(rm.R2_score,4)}</td></tr></tbody></table></div></section>
+      </div>`;
 }
 function events(){return heading('Журнал событий','Предупреждения, рекомендации ИИ и действия оператора в системе.',`<button class="button" id="export-events">${icon('download')}Экспорт журнала</button>`)+`<section class="panel"><div class="panel-heading"><h2>Активные предупреждения</h2><span class="demo-badge">${M.alerts(state.rooms,state.settings).length} событий</span></div><div class="event-alerts">${M.alerts(state.rooms,state.settings).map(a=>`<button class="event-alert" data-open="${a.room}"><span class="alert-symbol ${a.severity==='neutral'?'neutral':''}">${icon(a.type==='offline'?'offline':'warning')}</span><span><strong>Кабинет ${a.room} · ${a.title}</strong><small>${a.description}</small></span>${icon('arrow')}</button>`).join('')||'<div class="empty-state">Активных предупреждений нет</div>'}</div></section><section class="panel history-panel"><div class="panel-heading"><h2>История изменений</h2><span class="muted">Последние 200 событий</span></div><div class="table-scroll"><table><thead><tr><th>Время</th><th>Кабинет</th><th>Событие</th><th>Тип</th></tr></thead><tbody>${state.events.map(e=>`<tr><td>${time(e.at)}<small>${new Date(e.at).toLocaleDateString('ru-RU')}</small></td><td><button class="table-link" data-open="${esc(e.room)}">${e.room==='—'?'Система':'Кабинет '+esc(e.room)}</button></td><td>${esc(e.text)}</td><td><span class="badge ${e.type==='warning'?'badge-amber':e.type==='offline'?'badge-gray':'badge-green'}">${e.type==='warning'?'Внимание':e.type==='offline'?'Нет связи':'Информация'}</span></td></tr>`).join('')}</tbody></table></div></section>`;}
 function renderControllersItemsHtml(){
@@ -2248,20 +2498,56 @@ function render(){
   if(!routeNames[route])route='overview';
   updateBuildingSwitcherUi();
   applyRoleUi();
-  $('#breadcrumb').textContent=routeNames[route];
+  if($('#breadcrumb'))$('#breadcrumb').textContent=routeNames[route];
   document.querySelectorAll('[data-nav]').forEach(e=>e.classList.toggle('active',e.dataset.nav===route));
-  if(route==='database'&&!isPrivilegedUser()){ $('#main').innerHTML=accessDenied(); $('#sidebar').classList.remove('is-open'); fillIcons(); bindMain(); return; }
-  $('#main').innerHTML=({overview,rooms:()=>heading(`Кабинеты · ${getActiveBuildingObj().name}`,'Переключайте этажи, открывайте 3D-модель любого класса, кликайте по 3D-компьютерам и управляйте датчиками.',dateButton()+`<a class="button" href="#ai-module">${icon('chip')}ИИ и методика</a><button class="button" id="goto-3d-stand-btn">${icon('cube')}3D-стенд датчиков</button>`)+roomsSection(true),analytics,'ai-module':aiModuleView,events,database,telegram,settings,about}[route])();
-  $('#sidebar').classList.remove('is-open');
+  if(route==='database'&&!isPrivilegedUser()){ $('#main').innerHTML=accessDenied(); fillIcons(); bindMain(); return; }
+  $('#main').innerHTML=({overview,rooms:()=>heading(`Кабинеты · ${getActiveBuildingObj().short}`,'Выберите этаж или нажмите на кабинет, чтобы открыть 3D-модель, датчики и расчёт экономии.',`<button class="hw-btn hw-btn-primary" data-add-room-open>+ Кабинет</button><button class="hw-btn hw-btn-outline" id="goto-3d-stand-btn">${icon('cube')}Датчики 3D</button>`)+roomsSection(true),analytics,'ai-module':aiModuleView,events,database,telegram,settings,about}[route])();
   fillIcons();
   bindMain();
 }
 function bindMain(){
-  // Интерактивные карточки метрик
-  if($('#metric-power-card')) $('#metric-power-card').onclick=()=>location.hash='rooms';
-  if($('#metric-pcs-card')) $('#metric-pcs-card').onclick=()=>location.hash='rooms';
-  if($('#metric-alerts-card')) $('#metric-alerts-card').onclick=()=>{ filter='attention'; location.hash='rooms'; };
-  if($('#metric-saving-card')) $('#metric-saving-card').onclick=()=>location.hash='ai-module';
+  // Переключатель горизонта экономии на главном экране (4 ч / Сутки / Месяц)
+  document.querySelectorAll('[data-horizon]').forEach(btn=>{
+    btn.onclick=()=>{ savingsHorizon = btn.dataset.horizon; render(); };
+  });
+  // Быстрые ссылки на разделы с карточек
+  document.querySelectorAll('[data-goto]').forEach(btn=>{
+    btn.onclick=()=>{ location.hash = btn.dataset.goto; };
+  });
+  // Кнопки открытия формы создания нового кабинета
+  document.querySelectorAll('[data-add-room-open]').forEach(btn=>{
+    btn.onclick=()=>openAddRoomModal();
+  });
+  // Кнопка диагностики на карточке № 3
+  if($('#card-run-diag')) $('#card-run-diag').onclick=()=>triggerNetworkSurgeTest();
+
+  // Быстрое переключение питания кабинета в 1 клик прямо с главной панели
+  document.querySelectorAll('[data-quick-toggle]').forEach(btn=>{
+    btn.onclick=(e)=>{
+      e.stopPropagation();
+      const r = state.rooms.find(x => x.id === btn.dataset.quickToggle);
+      if(!r || !r.online) return;
+      const hasLoad = r.computers.some(Boolean) || r.light;
+      if(hasLoad){
+        r.computers.fill(false);
+        r.light = false;
+        r.recStatus = 'completed';
+        r.recProcessedAt = Date.now();
+        log(r.id, `Быстрое отключение техники и света в каб. ${r.id}`);
+        pushRoomTelemetry(r, 'Быстрое отключение');
+        toast(`Каб. ${r.id}: техника и свет выключены (0,00 кВт)`);
+      } else {
+        const turnOn = Math.min(4, r.total);
+        r.computers = r.computers.map((_, i) => i < turnOn);
+        r.light = true;
+        r.recStatus = 'new';
+        log(r.id, `Включена тестовая нагрузка в каб. ${r.id} (${turnOn} ПК + свет)`);
+        pushRoomTelemetry(r, 'Включена нагрузка');
+        toast(`Каб. ${r.id}: включено ${turnOn} ПК и свет`);
+      }
+      render();
+    };
+  });
 
   // Встроенный ИИ-модуль и калькулятор экономии
   if(route==='ai-module') bindAiModule();
@@ -2271,10 +2557,8 @@ function bindMain(){
     btn.onclick=()=>{ floor=btn.dataset.floorPill; render(); };
   });
 
-  // Интерактивный аватар с буквой «Л» и профиль оператора
+  // Профиль оператора и смена роли
   if($('#user-profile-trigger')) $('#user-profile-trigger').onclick=()=>openUserProfileModal();
-  if($('#topbar-avatar')) $('#topbar-avatar').onclick=()=>openUserProfileModal();
-  if($('#sidebar-avatar')) $('#sidebar-avatar').onclick=()=>openUserProfileModal();
 
   // Переход к крупному 3D-стенду датчиков из раздела «Кабинеты»
   if($('#goto-3d-stand-btn')) $('#goto-3d-stand-btn').onclick=()=>{ location.hash='settings'; };
@@ -2533,6 +2817,21 @@ function buildRoomDetailsHtml(r){
 
   const recStatus = r.recStatus || (a.length ? 'new' : 'completed');
   const recBadgeClass = recStatus === 'completed' ? 'badge-green' : (recStatus === 'rejected' ? 'badge-gray' : 'badge-amber');
+  const tariff = Number(s.tariffKzt || 32.5);
+  const maxW = Number(r.maxWindows || 2);
+  const doorsCnt = Number(r.doorsCount || 1);
+  const sensorsMap = Object.assign({}, DEFAULT_SENSORS_SPEC, r.sensors || {});
+  const monthKzt = r.online ? xai.savingKzt4h * 22 : 0;
+
+  // Круговая диаграмма расчёта мощности и экономии прямо для этого кабинета
+  const roomDonut = svgDonut([
+    { label: `ПК (${n} шт.)`, val: r.online ? pcKw : 0, color: '#8B5CF6', display: `${num(r.online ? pcKw : 0, 2)} кВт` },
+    { label: 'Свет', val: r.online ? lightKw : 0, color: '#38BDF8', display: `${num(r.online ? lightKw : 0, 2)} кВт` },
+    { label: 'Свободно', val: Math.max(0.05, ((r.total * Number(s.pcWatts || 150) + Number(s.lightWatts || 120)) / 1000) - (r.online ? totalKw : 0)), color: '#202435', display: `${r.total - (r.online ? n : 0)} ПК` }
+  ], r.online ? `${num(xai.savingKzt4h, 0)} ₸` : '0 ₸', 'экономия 4ч');
+
+  const sensorKeyMap = ['esp32', 'light', 'sct013', 'window', 'door', 'ds18b20'];
+  const activeSensorRows = sensorRows.filter((_, idx) => sensorsMap[sensorKeyMap[idx]] !== false);
 
   return `
     <div class="room-verdict-card ${verdictCls}">
@@ -2543,35 +2842,28 @@ function buildRoomDetailsHtml(r){
           <p>${esc(verdictDesc)}</p>
         </div>
       </div>
-      ${verdictActionBtn}
-    </div>
-
-    <div class="room-power-grid" aria-label="Расчёт нагрузки по свету и компьютерам">
-      <div class="room-power-item">
-        <small>Свет потребляет</small>
-        <strong>${r.online ? num(lightKw, 2) + ' кВт' : 'Скрыто'}</strong>
-        <span>${r.online ? (r.light ? s.lightWatts + ' Вт · включён' : '0 Вт · выключен') : 'нет связи ESP32'}</span>
-      </div>
-      <div class="room-power-item">
-        <small>ПК потребляют</small>
-        <strong>${r.online ? num(pcKw, 2) + ' кВт' : 'Скрыто'}</strong>
-        <span>${r.online ? `${n} из ${r.total} ПК (по ${s.pcWatts} Вт)` : 'нет связи ESP32'}</span>
-      </div>
-      <div class="room-power-item">
-        <small>Общая мощность</small>
-        <strong>${r.online ? num(totalKw, 2) + ' кВт' : '—'}</strong>
-        <span>${r.online ? (r.occupied ? 'идёт занятие' : (totalKw > 0 ? 'холостой расход' : 'нагрузки нет')) : 'нет телеметрии'}</span>
-      </div>
-      <div class="room-power-item saving">
-        <small>Экономия (за 4 ч)</small>
-        <strong>${r.online ? num(xai.savingKzt4h, 0) + ' ₸' : '0 ₸'}</strong>
-        <span>${r.online ? `${num(xai.saving4h, 2)} кВт·ч · тариф ${num(s.tariffKzt, 1)} ₸` : '0,00 кВт·ч · правило NFR-2'}</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${verdictActionBtn}
+        ${r.custom ? `<button type="button" class="hw-btn hw-btn-danger small" id="delete-custom-room-btn">Удалить кабинет</button>` : ''}
       </div>
     </div>
 
-    <div class="section-title"><h3>${icon('chip')}Статус всех датчиков кабинета</h3><span>${r.online ? (hasViolations ? 'Обнаружены отклонения' : 'Все датчики в норме') : 'Ожидание связи'}</span></div>
+    <!-- Круговой график + прозрачный пошаговый расчёт экономии именно этого кабинета -->
+    <section class="room-savings-box" aria-label="Расчёт экономии кабинета">
+      <div>${roomDonut}</div>
+      <div class="room-calc-lines">
+        <h3>Расчёт экономии · Кабинет ${esc(r.id)}</h3>
+        <div class="calc-line"><span>Мощность ПК (${r.online ? n : 0} × ${s.pcWatts} Вт)</span><strong>${r.online ? num(pcKw, 2) + ' кВт' : '—'}</strong></div>
+        <div class="calc-line"><span>Освещение (${r.online && r.light ? s.lightWatts : 0} Вт)</span><strong>${r.online ? num(lightKw, 2) + ' кВт' : '—'}</strong></div>
+        <div class="calc-line"><span>Норма ИИ f_ML (${xai.stateClass})</span><strong>${r.online ? (r.occupied ? num(totalKw, 2) + ' кВт' : '0,00 кВт') : 'Блок (NFR-2)'}</strong></div>
+        <div class="calc-line highlight"><span>Экономия за 4 ч (ΔW × ${num(tariff, 2)} ₸)</span><strong>${r.online ? `${num(xai.saving4h, 2)} кВт·ч · ${num(xai.savingKzt4h, 0)} ₸` : '0,00 кВт·ч · 0 ₸'}</strong></div>
+        <div class="calc-line highlight"><span>Прогноз за месяц (22 дня × 4 ч)</span><strong>${num(monthKzt, 0)} ₸ / мес</strong></div>
+      </div>
+    </section>
+
+    <div class="section-title"><h3>${icon('chip')}Датчики кабинета (${activeSensorRows.length} активных)</h3><span>Окон: ${maxW} · Дверей: ${doorsCnt} · ПК: ${r.total}</span></div>
     <div class="room-sensors-checklist">
-      ${sensorRows.map(sr => `
+      ${activeSensorRows.map(sr => `
         <div class="sensor-check-item ${sr.st === 'bad' ? 'is-bad' : (sr.st === 'off' ? 'is-off' : '')}">
           <div class="sensor-check-info">
             ${icon(sr.ic)}
@@ -2585,24 +2877,24 @@ function buildRoomDetailsHtml(r){
       `).join('')}
     </div>
 
-    ${r.online && (a.length || r.recProcessedAt) ? `<section class="rec-box" aria-label="Управление рекомендацией лаборанта">
-      <div class="rec-top"><strong>Рекомендация дежурному лаборанту (BP-10 / BP-11)</strong><span class="badge ${recBadgeClass}">${statusLabels[recStatus]||recStatus}</span></div>
-      <p class="small-text">${r.recProcessedAt?`Обработано оператором: ${time(r.recProcessedAt)}${r.recComment?' · Комментарий: '+esc(r.recComment):''}`:esc(xai.action)}</p>
+    ${r.online && (a.length || r.recProcessedAt) ? `<section class="rec-box" aria-label="Управление рекомендацией">
+      <div class="rec-top"><strong>Рекомендация оператору</strong><span class="badge ${recBadgeClass}">${statusLabels[recStatus]||recStatus}</span></div>
+      <p class="small-text">${r.recProcessedAt?`Обработано: ${time(r.recProcessedAt)}${r.recComment?' · '+esc(r.recComment):''}`:esc(xai.action)}</p>
       <div class="rec-actions">
-        <button class="button" data-rec-act="accepted" ${recStatus==='accepted'?'disabled':''}>Принять в работу</button>
-        <button class="button primary" data-rec-act="completed">${icon('check')}Выключить технику и подтвердить</button>
+        <button class="button" data-rec-act="accepted" ${recStatus==='accepted'?'disabled':''}>Принять</button>
+        <button class="button primary" data-rec-act="completed">${icon('check')}Выключить и подтвердить</button>
         <button class="button" data-rec-act="rejected">Отклонить</button>
       </div>
     </section>` : ''}
 
-    <div class="section-title"><h3>${icon('pc')}Поштучное управление компьютерами и температурой</h3><span>${r.online?n:'?'} вкл из ${r.total}</span></div>
-    <div class="classroom" style="margin-bottom:16px">
+    <div class="section-title"><h3>${icon('pc')}Поштучные ПК и температура</h3><span>${r.online?n:'?'} / ${r.total} ПК</span></div>
+    <div class="classroom">
       <div class="pc-grid">${r.computers.map((on,i)=>`<button class="pc ${r.online?(on?'pc-on':''):'pc-unknown'}" data-pc="${i}" ${!r.online?'disabled':''} aria-label="ПК ${i+1}" aria-pressed="${r.online&&on}">${icon('pc')}<span>ПК ${String(i+1).padStart(2,'0')}</span><i></i></button>`).join('')}</div>
-      <label class="temp-control" style="margin:16px 0 4px"><span>Температура воздуха в кабинете <strong id="temp-value">${num(r.temp)} °C</strong></span><input aria-label="Температура в кабинете" type="range" id="temp-slider" min="10" max="35" step="0.1" value="${r.temp}" ${!r.online?'disabled':''}></label>
+      <label class="temp-control"><span>Температура <strong id="temp-value">${num(r.temp)} °C</strong></span><input aria-label="Температура" type="range" id="temp-slider" min="10" max="35" step="0.1" value="${r.temp}" ${!r.online?'disabled':''}></label>
     </div>
 
-    <section class="xai-panel" aria-label="Объяснимость решения ИИ (XAI)">
-      <div class="xai-header"><h3>${icon('chip')}Детальный разбор ИИ-ядра (XAI)</h3><span class="badge ${xai.stateClass==='S3_EXCESS'?'badge-amber':xai.stateClass==='S0_OFFLINE'?'badge-gray':'badge-green'}">${xai.stateClass} · Доверие ${num(xai.confidence*100,0)}%</span></div>
+    <section class="xai-panel" aria-label="Формула и вклад факторов XAI">
+      <div class="xai-header"><h3>${icon('chip')}Вклад факторов (XAI)</h3><span class="badge ${xai.stateClass==='S3_EXCESS'?'badge-amber':xai.stateClass==='S0_OFFLINE'?'badge-gray':'badge-green'}">${xai.stateClass} · ${num(xai.confidence*100,0)}%</span></div>
       <div class="xai-factors">${xai.factors.map(f=>`<div class="xai-factor-row"><div class="xai-factor-top"><span>${esc(f.label)}</span><span>${esc(f.value)} (${f.pct}%)</span></div><div class="xai-bar"><i style="width:${Math.max(4,f.pct)}%"></i></div></div>`).join('')}</div>
       <div class="xai-formula">${esc(xai.formula)}</div>
     </section>
@@ -2774,11 +3066,24 @@ function openRoom(id,refresh=false){
       }
     };
   }
+  if ($('#delete-custom-room-btn')) {
+    $('#delete-custom-room-btn').onclick = () => {
+      if (!r.custom) return;
+      state.rooms = state.rooms.filter(x => x.id !== r.id);
+      saveCustomRooms();
+      log('—', `Удалён пользовательский кабинет ${r.id}`);
+      closeRoom();
+      updateBuildingSwitcherUi();
+      render();
+      toast(`Кабинет ${r.id} удалён`);
+    };
+  }
   if ($('#q3d-win-btn')) {
     $('#q3d-win-btn').onclick = () => {
-      r.windows = r.windows ? 0 : 1;
+      const mw = Number(r.maxWindows || 2);
+      r.windows = r.windows >= mw ? 0 : (r.windows + 1);
       r.recStatus = 'new';
-      mutated(r, r.windows ? 'Окно открыто' : 'Окно закрыто');
+      mutated(r, r.windows ? `Открыто окон: ${r.windows} из ${mw}` : 'Все окна закрыты');
     };
   }
   if ($('#q3d-door-btn')) {
@@ -2905,8 +3210,233 @@ function exportRooms(){
     })
   ]);
 }
-$('#notifications').onclick=()=>location.hash='events';$('#mobile-menu').onclick=()=>$('#sidebar').classList.toggle('is-open');$('#drawer-backdrop').onclick=closeRoom;
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeRoom();$('#sidebar').classList.remove('is-open');}if(e.key==='Tab'&&selectedRoom){const els=[...$('#drawer').querySelectorAll('button:not([disabled]),input:not([disabled]),select,a')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault();}}});
+// ============================================================================
+// ДОБАВЛЕНИЕ НОВОГО КАБИНЕТА (ПК, окна, двери, этаж, корпус и набор датчиков)
+// ============================================================================
+function openAddRoomModal() {
+  lastFocus = document.activeElement;
+  const defBuilding = activeBuilding === 'ALL' ? 'A' : activeBuilding;
+  const drawerEl = $('#drawer');
+  drawerEl.classList.remove('drawer--room');
+  if (window.Classroom3D) window.Classroom3D.stop();
+
+  drawerEl.innerHTML = `
+    <div class="drawer-header">
+      <div>
+        <span class="hw-kicker">КОНСТРУКТОР АУДИТОРИИ</span>
+        <h2 id="drawer-title">Новый кабинет</h2>
+        <p>Укажите параметры помещения, число ПК, окон, дверей и датчики</p>
+      </div>
+      <button class="icon-button" id="close-drawer" aria-label="Закрыть">${icon('close')}</button>
+    </div>
+    <div class="drawer-content">
+      <form class="add-room-form" id="add-room-form">
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="nr-building">Учебный корпус</label>
+            <select id="nr-building" name="building">
+              <option value="A" ${defBuilding==='A'?'selected':''}>Учебный корпус А</option>
+              <option value="B" ${defBuilding==='B'?'selected':''}>Учебный корпус Б</option>
+              <option value="C" ${defBuilding==='C'?'selected':''}>Учебный корпус В</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="nr-floor">Этаж</label>
+            <select id="nr-floor" name="floor">
+              <option value="1">1 этаж</option>
+              <option value="2" selected>2 этаж</option>
+              <option value="3">3 этаж</option>
+              <option value="4">4 этаж</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="nr-id">Номер кабинета</label>
+            <input type="text" id="nr-id" name="id" placeholder="Напр. 209 или Б-402" required maxlength="12">
+          </div>
+          <div class="field-group">
+            <label for="nr-name">Название / профиль</label>
+            <input type="text" id="nr-name" name="name" placeholder="Класс робототехники" required maxlength="48">
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="nr-total-pcs">Всего компьютеров (1–24)</label>
+            <input type="number" id="nr-total-pcs" name="total" min="1" max="24" value="12" required>
+          </div>
+          <div class="field-group">
+            <label for="nr-on-pcs">Включено ПК сейчас</label>
+            <input type="number" id="nr-on-pcs" name="onPcs" min="0" max="24" value="4" required>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="nr-windows">Количество окон (0–6)</label>
+            <input type="number" id="nr-windows" name="maxWindows" min="0" max="6" value="2" required>
+          </div>
+          <div class="field-group">
+            <label for="nr-doors">Количество дверей (1–2)</label>
+            <input type="number" id="nr-doors" name="doorsCount" min="1" max="2" value="1" required>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label for="nr-temp">Температура, °C</label>
+            <input type="number" id="nr-temp" name="temp" min="10" max="35" step="0.1" value="22.0" required>
+          </div>
+          <div class="field-group">
+            <label for="nr-light">Освещение при старте</label>
+            <select id="nr-light" name="light">
+              <option value="1" selected>Включено (${state.settings.lightWatts} Вт)</option>
+              <option value="0">Выключено (0 Вт)</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label style="display:block;font-size:12px;font-weight:700;color:var(--violet);margin-bottom:8px">На каких датчиках работает кабинет:</label>
+          <div class="sensor-check-grid">
+            <label class="sensor-opt"><input type="checkbox" name="s_esp32" checked><div><strong>ESP32-WROOM-32</strong><small>Связь Wi-Fi · фактор x7</small></div></label>
+            <label class="sensor-opt"><input type="checkbox" name="s_sct013" checked><div><strong>SCT-013-030</strong><small>Ток линии ПК · фактор x1</small></div></label>
+            <label class="sensor-opt"><input type="checkbox" name="s_light" checked><div><strong>Реле + BH1750</strong><small>Освещение · фактор x2</small></div></label>
+            <label class="sensor-opt"><input type="checkbox" name="s_ds18b20" checked><div><strong>DS18B20</strong><small>Температура · фактор x5</small></div></label>
+            <label class="sensor-opt"><input type="checkbox" name="s_window" checked><div><strong>Геркон окна MC-38</strong><small>Открытие створок · x6</small></div></label>
+            <label class="sensor-opt"><input type="checkbox" name="s_door" checked><div><strong>Геркон двери MC-38</strong><small>Контроль двери · x6</small></div></label>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:6px">
+          <button type="submit" class="hw-btn hw-btn-primary" style="flex:1">Создать кабинет и открыть 3D</button>
+          <button type="button" class="hw-btn hw-btn-outline" id="cancel-add-room">Отмена</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  drawerEl.hidden = false;
+  $('#drawer-backdrop').hidden = false;
+  document.body.style.overflow = 'hidden';
+  $('#close-drawer').onclick = closeRoom;
+  $('#cancel-add-room').onclick = closeRoom;
+
+  $('#add-room-form').onsubmit = (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const id = String(fd.get('id') || '').trim();
+    if (!id) { toast('Укажите номер кабинета'); return; }
+    if (state.rooms.some(x => x.id.toLowerCase() === id.toLowerCase())) {
+      toast(`Кабинет «${id}» уже существует — выберите другой номер`);
+      return;
+    }
+    const building = String(fd.get('building') || 'A');
+    const total = Math.max(1, Math.min(24, Number(fd.get('total') || 12)));
+    const onPcs = Math.max(0, Math.min(total, Number(fd.get('onPcs') || 0)));
+    const maxWindows = Math.max(0, Math.min(6, Number(fd.get('maxWindows') || 2)));
+    const doorsCount = Math.max(1, Math.min(2, Number(fd.get('doorsCount') || 1)));
+    const newRoom = {
+      id,
+      building,
+      floor: Number(fd.get('floor') || 2),
+      name: String(fd.get('name') || 'Компьютерный класс').trim(),
+      type: String(fd.get('name') || 'Компьютерный класс').trim(),
+      total,
+      computers: Array.from({ length: total }, (_, i) => i < onPcs),
+      light: fd.get('light') === '1',
+      occupied: false,
+      windows: 0,
+      maxWindows,
+      doorsCount,
+      door: false,
+      temp: Number(fd.get('temp') || 22.0),
+      online: true,
+      custom: true,
+      sensors: {
+        esp32: fd.get('s_esp32') === 'on',
+        sct013: fd.get('s_sct013') === 'on',
+        light: fd.get('s_light') === 'on',
+        ds18b20: fd.get('s_ds18b20') === 'on',
+        window: fd.get('s_window') === 'on',
+        door: fd.get('s_door') === 'on'
+      },
+      updatedAt: Date.now(),
+      recId: null,
+      recStatus: (onPcs > 0 || fd.get('light') === '1') ? 'new' : 'completed',
+      recProcessedAt: null,
+      recComment: ''
+    };
+    state.rooms.push(newRoom);
+    saveCustomRooms();
+    activeBuilding = building;
+    localStorage.setItem('ec_active_building', activeBuilding);
+    log(id, `Добавлен новый кабинет ${id} (Корпус ${buildingLetterRu(building)}, ${newRoom.floor} эт., ${total} ПК, ${maxWindows} окн., ${doorsCount} дв.)`);
+    updateBuildingSwitcherUi();
+    render();
+    openRoom(id);
+    toast(`Кабинет ${id} создан! Открыта 3D-модель и расчёт экономии.`);
+  };
+}
+
+// Рабочая кнопка «Тест сети» (как Test Surge в Hearth & Watt)
+function triggerNetworkSurgeTest() {
+  const wave = document.getElementById('surge-wave-path');
+  if (wave) {
+    wave.setAttribute('stroke', '#C7B8FF');
+    wave.setAttribute('stroke-width', '3');
+    setTimeout(() => {
+      if (wave.isConnected) {
+        wave.setAttribute('stroke', '#38BDF8');
+        wave.setAttribute('stroke-width', '1.8');
+      }
+    }, 550);
+  }
+  const roomsList = activeRooms();
+  const sum = M.summary(roomsList, state.settings);
+  const tariff = Number(state.settings.tariffKzt || 32.5);
+  toast(`Диагностика ${getActiveBuildingObj().short}: онлайн ${sum.online}/${roomsList.length} · нагрузка ${num(sum.kw,2)} кВт · потери ${num(sum.idle*4*tariff,0)} ₸/4ч`);
+}
+
+// Звёздное космическое поле на фоне (из hearth_watt_cosmic_energy.html)
+function initStarfield() {
+  const canvas = document.getElementById('starfield-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  let stars = [];
+  const resize = () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    stars = Array.from({ length: 85 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: Math.random() * 1.15 + 0.3,
+      a: Math.random() * 0.45 + 0.12,
+      s: Math.random() * 0.01 + 0.003
+    }));
+  };
+  resize();
+  window.addEventListener('resize', resize);
+  const draw = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const st of stars) {
+      st.a += st.s;
+      if (st.a > 0.62 || st.a < 0.08) st.s *= -1;
+      ctx.fillStyle = `rgba(199,184,255,${st.a.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    requestAnimationFrame(draw);
+  };
+  draw();
+}
+
+if($('#drawer-backdrop')) $('#drawer-backdrop').onclick=closeRoom;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeRoom();}if(e.key==='Tab'&&selectedRoom){const els=[...$('#drawer').querySelectorAll('button:not([disabled]),input:not([disabled]),select,a')];const first=els[0],last=els.at(-1);if(e.shiftKey&&document.activeElement===first){last.focus();e.preventDefault();}else if(!e.shiftKey&&document.activeElement===last){first.focus();e.preventDefault();}}});
 window.addEventListener('hashchange',()=>{closeRoom();render();window.scrollTo(0,0);});
 async function timerTick() {
   if(!isSyncPaused) {
@@ -2925,31 +3455,31 @@ async function timerTick() {
   }
 }
 
-// Слушатель клика по значку Supabase в шапке
-document.addEventListener('click', (e) => {
-  const sbBadge = e.target.closest('#supabase-badge');
-  if (sbBadge) {
-    promptSupabaseKey();
-  }
-});
-
-// Активная кнопка переключения корпусов в сайдбаре
-const bSwitchBtn = $('#building-switcher-btn');
-const bDropdown = $('#building-dropdown');
-if (bSwitchBtn && bDropdown) {
-  bSwitchBtn.onclick = (e) => {
-    e.stopPropagation();
-    const opening = bDropdown.hidden;
-    bDropdown.hidden = !opening;
-    bSwitchBtn.setAttribute('aria-expanded', String(opening));
+// Рабочие кнопки верхней панели (переключатель корпусов, + Кабинет, Тест сети, Синхронизация, Профиль)
+document.querySelectorAll('#building-pills [data-building]').forEach(btn => {
+  btn.onclick = () => {
+    activeBuilding = btn.dataset.building;
+    localStorage.setItem('ec_active_building', activeBuilding);
+    floor = 'all';
+    analyticsRoom = 'all';
+    updateBuildingSwitcherUi();
+    render();
+    toast(`Объект: ${getActiveBuildingObj().name}`);
   };
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('#building-switcher-wrap') && !bDropdown.hidden) {
-      bDropdown.hidden = true;
-      bSwitchBtn.setAttribute('aria-expanded', 'false');
-    }
-  });
+});
+if ($('#btn-add-room')) $('#btn-add-room').onclick = () => openAddRoomModal();
+if ($('#btn-test-surge')) $('#btn-test-surge').onclick = () => triggerNetworkSurgeTest();
+if ($('#btn-sync-grid')) {
+  $('#btn-sync-grid').onclick = async () => {
+    updateSupabaseBadge('connecting');
+    const ok = await syncFromSupabase(false);
+    render();
+    toast(ok ? `Синхронизировано с Supabase (${sbLastPingMs || 50} мс)` : 'Нет связи с Supabase');
+  };
 }
+if ($('#user-profile-trigger')) $('#user-profile-trigger').onclick = () => openUserProfileModal();
+
+initStarfield();
 
 // Экран авторизации (пароль обязателен даже для лаборанта!)
 function initAuthGate() {
