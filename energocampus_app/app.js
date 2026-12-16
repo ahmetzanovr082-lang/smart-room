@@ -2186,8 +2186,20 @@ async function callOptionalBrowserGemini(userText) {
     'Отвечай кратко, точно и по-русски ТОЛЬКО по данным кампуса, кабинетов, корпусов, этажей, датчиков и расчёту экономии. ' +
     'Если просят сторонний код (например Python-скрипт) или левую тему — откажи: «Извините, это не моя работа. Я отвечаю только по системе ЭнергоКампус.»\n\n' +
     'ЖИВЫЕ ДАННЫЕ КАМПУСА:\n' + buildFullCampusPromptContext();
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+  const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
   for (const m of models) {
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: m, input: userText, system_instruction: sys })
+      });
+      if (resp.ok) {
+        const d = await resp.json();
+        const t = d?.outputs?.map(o => o?.text || '').join('\n').trim() || d?.output_text;
+        if (t) return { refused: false, title: `Google Gemini API (${m}) · Живые данные`, text: t };
+      }
+    } catch (e) {}
     try {
       const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`, {
         method: 'POST',
@@ -2221,12 +2233,12 @@ function evaluateWebAiPrompt(userText) {
   const s = state.settings;
   const tariff = Number(s.tariffKzt || 32.5);
 
-  // Определяем, спрашивает ли пользователь про КОНКРЕТНЫЙ корпус (А / Б / В / все корпуса)
+  // Определяем, спрашивает ли пользователь про КОНКРЕТНЫЙ корпус (А / Б / В / все корпуса — любые падежи!)
   let targetCode = null;
-  if (/(корпус[аеу]?\s*[бb]|[бb]\s*корпус)/i.test(q)) targetCode = 'B';
-  else if (/(корпус[аеу]?\s*[вvc]|[вv]\s*корпус)/i.test(q)) targetCode = 'C';
-  else if (/(корпус[аеу]?\s*[аa]|[аa]\s*корпус)/i.test(q)) targetCode = 'A';
-  else if (/(все[х]?\s*корпус|по всему кампус|всего.*корпус)/i.test(q)) targetCode = 'ALL';
+  if (/(корпус[аеуоы]?\s*[бb]|[бb]\s*корпус)/i.test(q)) targetCode = 'B';
+  else if (/(корпус[аеуоы]?\s*[вvc]|[вv]\s*корпус)/i.test(q)) targetCode = 'C';
+  else if (/(корпус[аеуоы]?\s*[аa]|[аa]\s*корпус)/i.test(q)) targetCode = 'A';
+  else if (/(все[хм]?\s*корпус|по\s*всем|во\s*всех|весь\s*кампус|по\s*всему\s*кампус|всего.*корпус|общ.*эконом)/i.test(q)) targetCode = 'ALL';
 
   const targetBuildingObj = targetCode
     ? (BUILDINGS_CATALOG.find(b => b.code === targetCode) || getActiveBuildingObj())
@@ -2363,8 +2375,27 @@ function evaluateWebAiPrompt(userText) {
     };
   }
 
-  // 5.5. Пошаговый разбор экономии денег по КАЖДОМУ кабинету
-  if (/(кажд.*кабинет|по кабинетам|сколько.*сэконом.*денег|сколько.*тенге|сколько.*тг|деньг)/i.test(q)) {
+  // 5.5. Пошаговый разбор экономии денег по КАЖДОМУ кабинету / всем корпусам (терпим к опечаткам: сыканомили, сэкономили, эконом)
+  if (/(кажд.*кабинет|по кабинетам|сколько.*(сэконом|сыканом|эконом|выходит|вышло|денег|тенге|тг)|по\s*всем\s*корпус|деньг|тенге|\bтг\b)/i.test(q)) {
+    if (targetCode === 'ALL') {
+      const byBuildingLines = ['A', 'B', 'C'].map(code => {
+        const bRooms = state.rooms.filter(r => (r.building || 'A') === code);
+        const bSum = M.summary(bRooms, s);
+        const k4 = bSum.idle * 4 * tariff;
+        return `• Корпус ${buildingLetterRu(code)} (${bRooms.length} каб., ${bSum.total} ПК): ${num(bSum.idle * 4, 2)} кВт·ч → ${num(k4, 0)} ₸ за 4 ч (~${num(k4 * 22, 0)} ₸/мес)`;
+      }).join('\n');
+      const total4h = sum.idle * 4 * tariff;
+      return {
+        refused: false,
+        title: `Экономия по всем корпусам СКУ (${roomsList.length} кабинетов)`,
+        text:
+          `Расчётный потенциал экономии по каждому корпусу (тариф ${num(tariff, 2)} ₸/кВт·ч):\n${byBuildingLines}\n\n` +
+          `ИТОГО по всем 3 корпусам (${roomsList.length} каб., ${sum.total} ПК):\n` +
+          `• За 4 часа простоя: ${num(sum.idle * 4, 2)} кВт·ч ≈ ${num(total4h, 0)} ₸\n` +
+          `• За месяц (22 уч. дня): ≈ ${num(total4h * 22, 0)} ₸\n` +
+          `• Базовый годовой сценарий диплома (6 каб. корп. А, 250 дн.): 74 588 ₸/год (чистый эффект 65 588 ₸/год, окупаемость 1,6 г.).`
+      };
+    }
     const lines = roomsList.map(r => {
       const x = M.explainRoom(r, s);
       if (!r.online) return `• Каб. ${r.id} (${r.floor} эт.): 0 ₸ — обрыв связи (S0_OFFLINE, правило NFR-2)`;
