@@ -57,24 +57,24 @@ function updateSupabaseBadge(status) {
   if (!badge || !dot || !text) return;
 
   if (status === 'connecting') {
-    badge.style.borderColor = '#d97706';
-    badge.style.color = '#92400e';
-    badge.style.background = '#fef3c7';
+    badge.style.borderColor = '#f59e0b';
+    badge.style.color = '#fde68a';
+    badge.style.background = 'rgba(245,158,11,0.16)';
     dot.style.background = '#f59e0b';
     text.textContent = 'Supabase (Синхронизация...)';
     badge.title = 'Выполняется подключение к облачной СУБД Supabase (cvkslffnkjrejxtawxpt.supabase.co)';
   } else if (status === 'error') {
-    badge.style.borderColor = '#dc2626';
-    badge.style.color = '#991b1b';
-    badge.style.background = '#fee2e2';
-    dot.style.background = '#ef4444';
+    badge.style.borderColor = '#f43f5e';
+    badge.style.color = '#fecdd3';
+    badge.style.background = 'rgba(244,63,94,0.16)';
+    dot.style.background = '#f43f5e';
     text.textContent = 'Supabase (Нет связи)';
     badge.title = 'Не удалось связаться с облачной СУБД Supabase. Нажмите для диагностики подключения.';
   } else {
-    badge.style.borderColor = '#23654e';
-    badge.style.color = '#173e30';
-    badge.style.background = '#eaf5eb';
-    dot.style.background = '#22c55e';
+    badge.style.borderColor = 'rgba(52,211,153,0.45)';
+    badge.style.color = '#6ee7b7';
+    badge.style.background = 'rgba(16,185,129,0.14)';
+    dot.style.background = '#34d399';
     text.textContent = 'Supabase Cloud (Live)';
     badge.title = `Облачная СУБД Supabase (PostgreSQL 16 · 14 таблиц в 3НФ${sbLastPingMs ? ' · ' + sbLastPingMs + ' мс' : ''}). Нажмите для диагностики связи.`;
   }
@@ -508,7 +508,7 @@ async function syncFromSupabase(autoSeedIfEmpty = false) {
       }
     }
 
-    state.rooms = dbRooms.map(r => {
+    const supabaseRooms = dbRooms.map(r => {
       const pcs = (dbPcs || [])
         .filter(p => String(p.room_id) === String(r.room_id))
         .sort((a,b) => a.device_code.localeCompare(b.device_code));
@@ -530,8 +530,9 @@ async function syncFromSupabase(autoSeedIfEmpty = false) {
         ? Boolean(ctrl.is_online)
         : (tel ? Boolean(tel.controller_online) : (r.current_state !== 'S0_OFFLINE'));
 
-      const roomObj = {
+      return {
         id: String(r.room_id),
+        building: r.building_code || 'A',
         name: r.room_name,
         floor: Number(r.floor_num),
         type: r.room_type,
@@ -550,8 +551,9 @@ async function syncFromSupabase(autoSeedIfEmpty = false) {
         recProcessedAt: activeRec && activeRec.processed_at ? new Date(activeRec.processed_at).getTime() : null,
         recComment: activeRec && activeRec.operator_comment ? activeRec.operator_comment : ''
       };
-      return roomObj;
     });
+    const extraRooms = state.rooms.filter(r => r.building && r.building !== 'A');
+    state.rooms = [...supabaseRooms, ...(extraRooms.length ? extraRooms : loadExtraBuildingsRooms())];
 
     if (dbEvents) {
       state.events = dbEvents.map(e => ({
@@ -584,11 +586,105 @@ function fillIcons(){document.querySelectorAll('[data-icon]').forEach(e=>{e.inne
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const num=(v,d=1)=>Number(v||0).toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d});
 const time=t=>new Date(t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});
+// ============================================================================
+// Корпуса университета СКУ им. М. Козыбаева (Корпус А — Supabase Live, Б и В — дополнительные корпуса)
+// ============================================================================
+const BUILDINGS_CATALOG = [
+  { code: 'A', name: 'Учебный корпус А', short: 'Корпус А', desc: 'Главный корпус ИКТ · Supabase Live' },
+  { code: 'B', name: 'Учебный корпус Б', short: 'Корпус Б', desc: 'Инженерный корпус · 1–3 этажи' },
+  { code: 'C', name: 'Учебный корпус В', short: 'Корпус В', desc: 'IT-хаб и лаборатории · 1–3 этажи' },
+  { code: 'ALL', name: 'Все корпуса СКУ', short: 'Кампус СКУ', desc: 'Сводный мониторинг всех корпусов' }
+];
+
+function makeExtraBuildingsSeed() {
+  const mk = (id, b, floorNum, name, total, onCount, light, occ, win, door, temp, online = true) => ({
+    id, building: b, floor: floorNum, name, type: name, total,
+    computers: Array.from({ length: total }, (_, i) => i < onCount),
+    light, occupied: occ, windows: win, door, temp, online,
+    updatedAt: Date.now() - 4 * 60000,
+    recId: null, recStatus: (online && !occ && (onCount > 0 || light || win > 0)) ? 'new' : 'completed',
+    recProcessedAt: null, recComment: ''
+  });
+  return [
+    mk('Б-101', 'B', 1, 'Лаборатория САПР и 3D', 12, 8, true, true, 0, false, 22.4, true),
+    mk('Б-203', 'B', 2, 'Класс сетей и IoT', 12, 5, true, false, 0, true, 23.0, true),
+    mk('Б-206', 'B', 2, 'Аудитория электротехники', 8, 0, false, false, 1, false, 17.4, true),
+    mk('Б-304', 'B', 3, 'Вычислительный центр Б', 12, 0, false, false, 0, false, 21.8, true),
+    mk('В-105', 'C', 1, 'AI & Data Science Lab', 16, 10, true, true, 0, false, 21.9, true),
+    mk('В-208', 'C', 2, 'Киберполигон СКУ', 12, 3, true, false, 0, false, 23.8, true),
+    mk('В-310', 'C', 3, 'Учебный класс разработки', 8, 0, false, false, 0, false, 21.2, false)
+  ];
+}
+
+function loadExtraBuildingsRooms() {
+  try {
+    const raw = localStorage.getItem('ec_extra_buildings_rooms_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length) return parsed;
+    }
+  } catch (e) {}
+  return makeExtraBuildingsSeed();
+}
+
+function saveExtraBuildingsRooms() {
+  try {
+    const extras = state.rooms.filter(r => r.building && r.building !== 'A');
+    localStorage.setItem('ec_extra_buildings_rooms_v1', JSON.stringify(extras));
+  } catch (e) {}
+}
+
+let activeBuilding = localStorage.getItem('ec_active_building') || 'A';
+if (!BUILDINGS_CATALOG.some(b => b.code === activeBuilding)) activeBuilding = 'A';
+
+function getActiveBuildingObj() {
+  return BUILDINGS_CATALOG.find(b => b.code === activeBuilding) || BUILDINGS_CATALOG[0];
+}
+
+function activeRooms() {
+  if (activeBuilding === 'ALL') return state.rooms;
+  return state.rooms.filter(r => (r.building || 'A') === activeBuilding);
+}
+
+function updateBuildingSwitcherUi() {
+  const b = getActiveBuildingObj();
+  const list = activeRooms();
+  if ($('#active-building-name')) $('#active-building-name').textContent = b.name;
+  if ($('#active-building-sub')) $('#active-building-sub').textContent = `${b.code === 'A' ? 'Supabase Live' : b.short} · ${list.length} каб.`;
+  if ($('#rooms-nav-count')) $('#rooms-nav-count').textContent = String(list.length);
+  if ($('#crumb-building')) $('#crumb-building').textContent = b.name;
+  const dd = $('#building-dropdown');
+  if (dd) {
+    dd.innerHTML = BUILDINGS_CATALOG.map(item => {
+      const cnt = item.code === 'ALL' ? state.rooms.length : state.rooms.filter(r => (r.building || 'A') === item.code).length;
+      return `<button type="button" class="building-option ${item.code === activeBuilding ? 'active' : ''}" data-select-building="${item.code}" role="option" aria-selected="${item.code === activeBuilding}">
+        <div><strong>${esc(item.name)}</strong><small>${esc(item.desc)}</small></div>
+        <span class="building-opt-badge">${cnt} каб.</span>
+      </button>`;
+    }).join('');
+    dd.querySelectorAll('[data-select-building]').forEach(btn => {
+      btn.onclick = () => {
+        activeBuilding = btn.dataset.selectBuilding;
+        localStorage.setItem('ec_active_building', activeBuilding);
+        floor = 'all';
+        analyticsRoom = 'all';
+        dd.hidden = true;
+        if ($('#building-switcher-btn')) $('#building-switcher-btn').setAttribute('aria-expanded', 'false');
+        updateBuildingSwitcherUi();
+        applyRoleUi();
+        render();
+        toast(`Выбран объект: ${getActiveBuildingObj().name}`);
+      };
+    });
+  }
+}
+
 let state={
-  rooms:M.seed(),
+  rooms:[...M.seed().map(r=>({...r,building:'A'})), ...loadExtraBuildingsRooms()],
   settings:{...M.defaults},
   events:[],
-  roleCode:(['energomanager','sysadmin'].includes(sessionStorage.getItem('ec_role'))?sessionStorage.getItem('ec_role'):'laborant'),
+  roleCode:(['laborant','energomanager','sysadmin'].includes(sessionStorage.getItem('ec_role'))?sessionStorage.getItem('ec_role'):'laborant'),
+  authenticated: sessionStorage.getItem('ec_authed') === '1',
   roleToken:'demo-role-laborant',
   backendOnline:false,
   modelInfo:{
@@ -608,15 +704,16 @@ function isAdminUser(){
   return state.roleCode==='sysadmin';
 }
 const ROLE_INFO={
-  laborant:{title:'Дежурный лаборант',label:'Оператор ИИС · Корпус А',letter:'Л'},
+  laborant:{title:'Лаборант · Криштиано Роналдо',label:'Оператор ИИС',letter:'Л'},
   energomanager:{title:'Главный энергетик',label:'Энергетик · тарифы и БД',letter:'Э'},
   sysadmin:{title:'Системный администратор',label:'Администратор ИИС · полный доступ',letter:'А'}
 };
 function applyRoleUi(){
   const info=ROLE_INFO[state.roleCode]||ROLE_INFO.laborant;
+  const bShort=getActiveBuildingObj().short;
   document.querySelectorAll('.avatar').forEach(a=>a.textContent=info.letter);
   if($('#user-display-name'))$('#user-display-name').textContent=info.title;
-  if($('#user-display-role'))$('#user-display-role').textContent=info.label;
+  if($('#user-display-role'))$('#user-display-role').textContent=`${info.label} · ${bShort}`;
   const navDb=$('#nav-item-database');
   if(navDb)navDb.style.display=isPrivilegedUser()?'flex':'none';
 }
@@ -631,7 +728,7 @@ if(!state.events.length)state.events=[
   {at:Date.now()-15*60000,room:'201',text:'Кабинет отмечен как занятый (штатное занятие)',type:'info'}
 ];
 let route='overview',filter='all',floor='all',query='',period='day',analyticsRoom='all',selectedRoom=null,lastFocus=null;
-const routeNames={overview:'Обзор кампуса',rooms:'Кабинеты',analytics:'Аналитика',events:'Журнал событий',database:'База данных (14 таблиц)',telegram:'Telegram-бот ИИС',settings:'Настройки и датчики',about:'О проекте'};
+const routeNames={overview:'Обзор кампуса',rooms:'Кабинеты',analytics:'Аналитика','ai-module':'ИИ-модуль и расчёт экономии',events:'Журнал событий',database:'База данных (14 таблиц)',telegram:'Telegram-бот ИИС',settings:'Настройки и датчики',about:'О проекте'};
 const statusLabels={new:'Новая рекомендация',accepted:'Принята в работу',completed:'Выполнена (подтверждено)',rejected:'Отклонена лаборантом'};
 
 function save(){}
@@ -654,6 +751,11 @@ async function syncWithBackend(){
 }
 
 async function pushRoomTelemetry(r, noteText){
+  // Для дополнительных корпусов (Б, В) сохраняем локально в браузере (таблица rooms в Supabase хранит 6 аудиторий корпуса А)
+  if (r.building && r.building !== 'A') {
+    saveExtraBuildingsRooms();
+    return true;
+  }
   if(!sbClient)initSupabase();
   if(!sbClient){toast('Нет связи с Supabase — изменение не сохранено');updateSupabaseBadge('error');return false;}
   try{
@@ -665,7 +767,7 @@ async function pushRoomTelemetry(r, noteText){
     const onCodes=[],offCodes=[];
     (r.computers||[]).forEach((on,i)=>{(on?onCodes:offCodes).push(`PC-${String(i+1).padStart(2,'0')}`);});
     const ops=[
-      sbClient.from('rooms').update({current_state:xai.stateClass}).eq('room_id',r.id),
+      sbClient.from('rooms').update({current_state:xai.stateClass,floor_num:Number(r.floor)}).eq('room_id',r.id),
       sbClient.from('room_controllers').update({is_online:Boolean(r.online),last_seen_at:nowIso}).eq('room_id',r.id),
       sbClient.from('telemetry_measurements').insert([{
         room_id:r.id,controller_id:meta.id,measured_at:nowIso,
@@ -701,19 +803,30 @@ async function pushRoomTelemetry(r, noteText){
 function heading(title,sub,actions=''){return `<div class="page-heading"><div><div class="eyebrow">ЭНЕРГИЯ ПОД КОНТРОЛЕМ</div><h1>${title}</h1><p>${sub}</p></div><div class="heading-actions">${actions}</div></div>`;}
 function dateButton(){return `<span class="date-pill">${icon('clock')}${new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'})}</span>`;}
 function metrics(){
-  const s=M.summary(state.rooms,state.settings);
+  const roomsList=activeRooms();
+  const s=M.summary(roomsList,state.settings);
   const tariff=Number(state.settings.tariffKzt||32.5);
   return `<div class="metrics">
-<article class="metric metric-clickable" id="metric-power-card" title="Нажмите для перехода к списку кабинетов"><div class="metric-label">Расчётная мощность<span class="metric-icon">${icon('bolt')}</span></div><div class="metric-value">${num(s.kw,2)}<span>кВт</span></div><div class="metric-footer"><span class="green-dot"></span>${s.online} из ${state.rooms.length} контроллеров на связи ${icon('arrow')}</div></article>
+<article class="metric metric-clickable" id="metric-power-card" title="Нажмите для перехода к списку кабинетов"><div class="metric-label">Расчётная мощность<span class="metric-icon">${icon('bolt')}</span></div><div class="metric-value">${num(s.kw,2)}<span>кВт</span></div><div class="metric-footer"><span class="green-dot"></span>${s.online} из ${roomsList.length} контроллеров на связи ${icon('arrow')}</div></article>
 <article class="metric metric-clickable" id="metric-pcs-card" title="Нажмите для перехода к списку кабинетов"><div class="metric-label">Включено компьютеров<span class="metric-icon">${icon('pc')}</span></div><div class="metric-value">${s.pcs}<span>/ ${s.total}</span></div><div class="metric-footer">${s.unknown} ПК без актуальных данных ${icon('arrow')}</div></article>
 <article class="metric metric-clickable" id="metric-alerts-card" title="Нажмите для фильтрации кабинетов, требующих внимания"><div class="metric-label">Требуют внимания<span class="metric-icon amber-icon">${icon('warning')}</span></div><div class="metric-value">${new Set(s.alerts.map(a=>a.room)).size}<span>кабинета</span></div><div class="metric-footer"><span class="amber-dot"></span>${s.alerts.length} активных предупреждения ${icon('arrow')}</div></article>
-<article class="metric metric-green metric-clickable" id="metric-saving-card" title="Нажмите для перехода к аналитике и расчёту экономии в тенге"><div class="metric-label">Потенциал экономии<span class="metric-icon">${icon('leaf')}</span></div><div class="metric-value">${num(s.idle,2)}<span>кВт·ч / час</span></div><div class="metric-footer">≈ ${num(s.idle*tariff,0)} тг/ч (за 4 ч: ${num(s.idle*4*tariff,0)} тг) ${icon('arrow')}</div></article></div>`;
+<article class="metric metric-green metric-clickable" id="metric-saving-card" title="Нажмите для перехода к ИИ-модулю и методике расчёта экономии"><div class="metric-label">Потенциал экономии<span class="metric-icon">${icon('leaf')}</span></div><div class="metric-value">${num(s.idle,2)}<span>кВт·ч / час</span></div><div class="metric-footer">≈ ${num(s.idle*tariff,0)} тг/ч (за 4 ч: ${num(s.idle*4*tariff,0)} тг) ${icon('arrow')}</div></article></div>`;
 }
 const profiles={day:{current:[.25,.22,.2,.2,.2,.25,.3,.65,2.4,3.8,3.2,4.1,3.5,4.4,3.5,3.2,2.5,1.7,1.2,.5,.3,.25,.23,.2],base:[.8,.8,.7,.7,.7,.8,.9,1.6,3.2,4.8,4.2,5.3,4.6,5.4,4.6,4.2,3.6,2.8,2.3,1.6,1.4,1.2,1.1,.9],labels:['00:00','04:00','08:00','12:00','16:00','20:00','23:00'],unit:'кВт',title:'Потребление за сутки'},week:{current:[24,28,26,30,22,9,7],base:[34,38,35,41,33,16,13],labels:['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],unit:'кВт·ч',title:'Потребление за неделю'}};
 function getScaledProfile(){
   const raw = profiles[period];
-  if(analyticsRoom==='all') return {current:raw.current,base:raw.base,labels:raw.labels,unit:raw.unit,title:raw.title,max:period==='day'?6:50};
-  const r = state.rooms.find(x=>x.id===analyticsRoom);
+  const roomsList = activeRooms();
+  const totalBuildingPcs = roomsList.reduce((acc,x)=>acc+Number(x.total||12),0) || 72;
+  if(analyticsRoom==='all'){
+    const scale = totalBuildingPcs / 72;
+    return {
+      current:raw.current.map(v=>Number((v*scale).toFixed(2))),
+      base:raw.base.map(v=>Number((v*scale).toFixed(2))),
+      labels:raw.labels,unit:raw.unit,title:raw.title,
+      max:Number(((period==='day'?6:50)*Math.max(0.6,scale)).toFixed(1))
+    };
+  }
+  const r = roomsList.find(x=>x.id===analyticsRoom);
   const share = r ? (r.total / 72) : (12 / 72);
   return {
     current:raw.current.map(v=>Number((v*share).toFixed(2))),
@@ -725,34 +838,44 @@ function getScaledProfile(){
   };
 }
 function chart(useRoomFilter=false){
-  const p = useRoomFilter ? getScaledProfile() : {...profiles[period],max:period==='day'?6:50};
+  const p = getScaledProfile();
   const max=p.max,W=760,H=180,x=i=>i/(p.current.length-1)*W,y=v=>H-Math.min(v,max)/max*H,line=arr=>arr.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ');
-  return `<div class="chart-wrap"><div class="chart-scale">${[max,max*.75,max*.5,max*.25,0].map(n=>`<span>${num(n,n%1?1:0)}</span>`).join('')}</div><div class="chart-plot"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${p.title}. Синтетический демонстрационный сценарий: фактическое и базовое потребление." preserveAspectRatio="none">${[0,45,90,135,180].map(y=>`<path d="M0 ${y}H760" stroke="#e9eeea" stroke-dasharray="4 4"/>`).join('')}<path d="${line(p.current)} L760,180 L0,180 Z" fill="#e4f2e7"/><path d="${line(p.base)}" fill="none" stroke="#b7c4bc" stroke-width="2" stroke-dasharray="6 6"/><path d="${line(p.current)}" fill="none" stroke="#24836a" stroke-width="3" stroke-linejoin="round"/>${p.current.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#24836a" opacity="0"><title>${period==='day'?String(i).padStart(2,'0')+':00':p.labels[i]}: ${num(v,2)} ${p.unit}</title></circle>`).join('')}</svg><div class="chart-x">${p.labels.map(l=>`<span>${l}</span>`).join('')}</div></div></div>`;
+  const gid='cyberAreaGrad_'+(useRoomFilter?'a':'o');
+  return `<div class="chart-wrap"><div class="chart-scale">${[max,max*.75,max*.5,max*.25,0].map(n=>`<span>${num(n,n%1?1:0)}</span>`).join('')}</div><div class="chart-plot"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${p.title}. Синтетический демонстрационный сценарий: фактическое и базовое потребление." preserveAspectRatio="none"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#22d3ee" stop-opacity="0.34"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0.02"/></linearGradient></defs>${[0,45,90,135,180].map(yy=>`<path d="M0 ${yy}H760" stroke="rgba(148,163,184,0.16)" stroke-dasharray="4 4"/>`).join('')}<path d="${line(p.current)} L760,180 L0,180 Z" fill="url(#${gid})"/><path d="${line(p.base)}" fill="none" stroke="#a78bfa" stroke-width="2" stroke-dasharray="6 6"/><path d="${line(p.current)}" fill="none" stroke="#22d3ee" stroke-width="3" stroke-linejoin="round"/>${p.current.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#22d3ee" opacity="0"><title>${period==='day'?String(i).padStart(2,'0')+':00':p.labels[i]}: ${num(v,2)} ${p.unit}</title></circle>`).join('')}</svg><div class="chart-x">${p.labels.map(l=>`<span>${l}</span>`).join('')}</div></div></div>`;
 }
 function chartCard(withRoomSelect=false){
-  const p = withRoomSelect ? getScaledProfile() : profiles[period];
-  const roomSelectHtml = withRoomSelect ? `<select id="analytics-room-select" aria-label="Выбор кабинета для графика"><option value="all" ${analyticsRoom==='all'?'selected':''}>Все кабинеты корпуса А</option>${state.rooms.map(r=>`<option value="${r.id}" ${analyticsRoom===r.id?'selected':''}>Кабинет ${r.id} (${r.name})</option>`).join('')}</select>` : '';
-  return `<section class="panel energy-panel"><div class="panel-heading"><div><h2>Потребление энергии <span class="unit-label">${p.unit}</span></h2><p>Динамика нагрузки за ${period==='day'?'сутки (24 ч)':'неделю (7 дн.)'} ${withRoomSelect&&analyticsRoom!=='all'?`· Кабинет ${analyticsRoom}`:'· Корпус А'}</p></div><div class="analytics-controls">${roomSelectHtml}<div class="segmented" aria-label="Период графика"><button data-period="day" class="${period==='day'?'active':''}">Сутки</button><button data-period="week" class="${period==='week'?'active':''}">Неделя</button></div></div></div>${chart(withRoomSelect)}<div class="chart-footer"><div class="legend"><span><i class="legend-green"></i>С энергоконтролем ИИС</span><span><i class="legend-dash"></i>Базовый прогноз f_ML(X) без контроля</span></div><span class="chart-demo">Синтетический демонстрационный ряд</span></div></section>`;
+  const p = getScaledProfile();
+  const roomsList = activeRooms();
+  const bName = getActiveBuildingObj().short;
+  const roomSelectHtml = withRoomSelect ? `<select id="analytics-room-select" aria-label="Выбор кабинета для графика"><option value="all" ${analyticsRoom==='all'?'selected':''}>Все кабинеты (${esc(bName)})</option>${roomsList.map(r=>`<option value="${r.id}" ${analyticsRoom===r.id?'selected':''}>Кабинет ${r.id} (${r.name})</option>`).join('')}</select>` : '';
+  return `<section class="panel energy-panel"><div class="panel-heading"><div><h2>Потребление энергии <span class="unit-label">${p.unit}</span></h2><p>Динамика нагрузки за ${period==='day'?'сутки (24 ч)':'неделю (7 дн.)'} ${withRoomSelect&&analyticsRoom!=='all'?`· Кабинет ${analyticsRoom}`:`· ${esc(bName)}`}</p></div><div class="analytics-controls">${roomSelectHtml}<div class="segmented" aria-label="Период графика"><button data-period="day" class="${period==='day'?'active':''}">Сутки</button><button data-period="week" class="${period==='week'?'active':''}">Неделя</button></div></div></div>${chart(withRoomSelect)}<div class="chart-footer"><div class="legend"><span><i class="legend-green"></i>С энергоконтролем ИИС</span><span><i class="legend-dash"></i>Базовый прогноз f_ML(X) без контроля</span></div><span class="chart-demo">Синтетический демонстрационный ряд</span></div></section>`;
 }
-function alertPanel(){const a=M.alerts(state.rooms,state.settings);return `<section class="panel alert-panel"><div class="panel-heading"><h2>Обратите внимание <span class="count-badge">${a.length}</span></h2><span class="status-orbit">${icon('bell')}</span></div><div class="alert-list">${a.length?a.slice(0,3).map(x=>`<button class="alert-item" data-open="${x.room}"><span class="alert-symbol ${x.severity==='neutral'?'neutral':''}">${icon(x.type==='offline'?'offline':x.type==='temperature'?'temp':'bolt')}</span><span><strong>Кабинет ${x.room}</strong><span>${x.title}</span><small>${x.description}</small></span>${icon('arrow')}</button>`).join(''):`<div class="all-clear">${icon('check')}Все кабинеты в порядке</div>`}</div><button class="panel-link" data-alerts>Все предупреждения ${icon('arrow')}</button></section>`;}
-function roomCard(r){const a=M.alerts([r],state.settings),n=r.computers.filter(Boolean).length,kw=M.power(r,state.settings),status=!r.online?'Нет связи':a.length?'Требует внимания':r.occupied?'Идёт занятие':'Всё в порядке';return `<button class="room-card ${!r.online?'room-offline':a.length?'room-warning':''}" data-open="${r.id}"><div class="room-top"><span class="room-number">${icon('door')}<strong>${r.id}</strong></span><span class="badge ${!r.online?'badge-gray':a.length?'badge-amber':r.occupied?'badge-blue':'badge-green'}"><i></i>${status}</span></div><div class="room-name">${r.name}</div><div class="room-sensors"><div><span>${icon('pc')}Компьютеры</span><strong>${r.online?`${n}<small> / ${r.total}</small>`:'—'}</strong></div><div><span>${icon('light')}Освещение</span><strong class="${r.online&&r.light?'on-value':''}">${r.online?(r.light?'Включено':'Выключено'):'—'}</strong></div><div><span>${icon('temp')}Температура</span><strong class="${r.online&&(r.temp<state.settings.minTemp||r.temp>state.settings.maxTemp)?'text-amber':''}">${r.online?num(r.temp)+'°C':'—'}</strong></div></div><div class="room-mini"><span>${icon('door')}${r.online?(r.door?'Открыта':'Закрыта'):'Нет данных'}</span><span class="${r.online&&r.windows?'text-amber':''}">${icon('window')}${r.online?(r.windows?'Окно открыто':'Окна закрыты'):'Нет данных'}</span></div><div class="room-bottom"><span>${icon('bolt')}<strong>${kw===null?'—':num(kw,2)}</strong>${kw===null?'Нет телеметрии':'кВт'}</span><span>${icon('cube')}3D · ${r.floor} эт. ${icon('arrow')}</span></div></button>`;}
-function filteredRooms(){return state.rooms.filter(r=>(floor==='all'||r.floor===Number(floor))&&(!query||`${r.id} ${r.name}`.toLowerCase().includes(query.toLowerCase()))&&(filter==='all'||(filter==='attention'&&M.alerts([r],state.settings).length)||(filter==='active'&&r.online&&r.occupied)||(filter==='free'&&r.online&&!r.occupied)));}
-function roomsSection(full=false){const list=filteredRooms();return `<section class="rooms-section"><div class="rooms-title"><div><h2>${full?'Все кабинеты':'Состояние кабинетов'} <span class="plain-count">${state.rooms.length}</span></h2><p>Всё важное о каждом кабинете — в одном месте</p></div><div class="room-tools"><label class="search-box">${icon('search')}<input id="room-search" placeholder="Найти кабинет" aria-label="Найти кабинет" value="${esc(query)}"></label><select id="floor-filter" aria-label="Этаж"><option value="all" ${floor==='all'?'selected':''}>Все этажи</option><option value="2" ${floor==='2'?'selected':''}>2 этаж</option><option value="3" ${floor==='3'?'selected':''}>3 этаж</option></select></div></div><div class="room-tabs" role="group" aria-label="Состояние кабинетов">${[['all','Все кабинеты'],['attention','Требуют внимания'],['active','Идёт занятие'],['free','Свободные']].map(([v,l])=>`<button class="${filter===v?'active':''}" data-filter="${v}">${l}${v==='attention'?`<span>${new Set(M.alerts(state.rooms,state.settings).map(a=>a.room)).size}</span>`:''}</button>`).join('')}</div><div class="room-grid" id="room-grid">${list.length?list.map(roomCard).join(''):'<div class="empty-state">Кабинеты не найдены. Измените поиск или фильтр.</div>'}</div></section>`;}
-function overview(){return heading('Обзор кампуса','Следите за кабинетами. Замечайте потери. Сохраняйте энергию.',dateButton()+`<button class="button" data-export>${icon('download')}Отчёт</button>`)+metrics()+`<div class="insight-row">${chartCard(false)}${alertPanel()}</div>`+roomsSection();}
+function alertPanel(){const a=M.alerts(activeRooms(),state.settings);return `<section class="panel alert-panel"><div class="panel-heading"><h2>Обратите внимание <span class="count-badge">${a.length}</span></h2><span class="status-orbit">${icon('bell')}</span></div><div class="alert-list">${a.length?a.slice(0,3).map(x=>`<button class="alert-item" data-open="${x.room}"><span class="alert-symbol ${x.severity==='neutral'?'neutral':''}">${icon(x.type==='offline'?'offline':x.type==='temperature'?'temp':'bolt')}</span><span><strong>Кабинет ${x.room}</strong><span>${x.title}</span><small>${x.description}</small></span>${icon('arrow')}</button>`).join(''):`<div class="all-clear">${icon('check')}Все кабинеты в порядке</div>`}</div><button class="panel-link" data-alerts>Все предупреждения ${icon('arrow')}</button></section>`;}
+function buildingLetterRu(code){return ({A:'А',B:'Б',C:'В'}[String(code||'A').toUpperCase()])||String(code||'А');}
+function roomCard(r){const a=M.alerts([r],state.settings),n=r.computers.filter(Boolean).length,kw=M.power(r,state.settings),status=!r.online?'Нет связи':a.length?'Требует внимания':r.occupied?'Идёт занятие':'Всё в порядке';return `<button class="room-card ${!r.online?'room-offline':a.length?'room-warning':''}" data-open="${r.id}"><div class="room-top"><span class="room-number">${icon('door')}<strong>${r.id}</strong></span><span class="badge ${!r.online?'badge-gray':a.length?'badge-amber':r.occupied?'badge-blue':'badge-green'}"><i></i>${status}</span></div><div class="room-name">${r.name} · Корпус ${buildingLetterRu(r.building)}</div><div class="room-sensors"><div><span>${icon('pc')}Компьютеры</span><strong>${r.online?`${n}<small> / ${r.total}</small>`:'—'}</strong></div><div><span>${icon('light')}Освещение</span><strong class="${r.online&&r.light?'on-value':''}">${r.online?(r.light?'Включено':'Выключено'):'—'}</strong></div><div><span>${icon('temp')}Температура</span><strong class="${r.online&&(r.temp<state.settings.minTemp||r.temp>state.settings.maxTemp)?'text-amber':''}">${r.online?num(r.temp)+'°C':'—'}</strong></div></div><div class="room-mini"><span>${icon('door')}${r.online?(r.door?'Открыта':'Закрыта'):'Нет данных'}</span><span class="${r.online&&r.windows?'text-amber':''}">${icon('window')}${r.online?(r.windows?'Окно открыто':'Окна закрыты'):'Нет данных'}</span></div><div class="room-bottom"><span>${icon('bolt')}<strong>${kw===null?'—':num(kw,2)}</strong>${kw===null?'Нет телеметрии':'кВт'}</span><span>${icon('cube')}3D · ${r.floor} эт. ${icon('arrow')}</span></div></button>`;}
+function filteredRooms(){return activeRooms().filter(r=>(floor==='all'||Number(r.floor)===Number(floor))&&(!query||`${r.id} ${r.name}`.toLowerCase().includes(query.toLowerCase()))&&(filter==='all'||(filter==='attention'&&M.alerts([r],state.settings).length)||(filter==='active'&&r.online&&r.occupied)||(filter==='free'&&r.online&&!r.occupied)));}
+function roomsSection(full=false){
+  const baseRooms=activeRooms();
+  const list=filteredRooms();
+  const floorNums=[...new Set([1,2,3,4,...baseRooms.map(r=>Number(r.floor)||2)])].sort((a,b)=>a-b);
+  return `<section class="rooms-section"><div class="rooms-title"><div><h2>${full?'Все кабинеты':'Состояние кабинетов'} <span class="plain-count">${baseRooms.length}</span></h2><p>${esc(getActiveBuildingObj().name)} — нажмите на любой кабинет, чтобы открыть 3D-класс, сменить этаж или управлять ПК</p></div><div class="room-tools"><label class="search-box">${icon('search')}<input id="room-search" placeholder="Найти кабинет" aria-label="Найти кабинет" value="${esc(query)}"></label><select id="floor-filter" aria-label="Этаж"><option value="all" ${floor==='all'?'selected':''}>Все этажи</option>${floorNums.map(fn=>`<option value="${fn}" ${String(floor)===String(fn)?'selected':''}>${fn} этаж</option>`).join('')}</select></div></div><div class="floor-pills-bar" role="group" aria-label="Переключение этажей"><span class="floor-pill-label">Этаж:</span><button type="button" class="floor-pill-btn ${floor==='all'?'active':''}" data-floor-pill="all">Все этажи (${baseRooms.length})</button>${floorNums.map(fn=>{const cnt=baseRooms.filter(r=>Number(r.floor)===fn).length;return `<button type="button" class="floor-pill-btn ${String(floor)===String(fn)?'active':''}" data-floor-pill="${fn}">${fn} этаж (${cnt})</button>`;}).join('')}</div><div class="room-tabs" role="group" aria-label="Состояние кабинетов">${[['all','Все кабинеты'],['attention','Требуют внимания'],['active','Идёт занятие'],['free','Свободные']].map(([v,l])=>`<button class="${filter===v?'active':''}" data-filter="${v}">${l}${v==='attention'?`<span>${new Set(M.alerts(baseRooms,state.settings).map(a=>a.room)).size}</span>`:''}</button>`).join('')}</div><div class="room-grid" id="room-grid">${list.length?list.map(roomCard).join(''):'<div class="empty-state">На этом этаже или по текущему фильтру кабинеты не найдены. Выберите другой этаж или сбросьте поиск.</div>'}</div></section>`;
+}
+function overview(){return heading(`Обзор: ${getActiveBuildingObj().name}`,'Цифровой двойник корпусов и этажей. Замечайте потери, управляйте ПК в 3D и оценивайте экономию с ИИ.',dateButton()+`<a class="button primary" href="#ai-module">${icon('chip')}ИИ-модуль и расчёт</a><button class="button" data-export>${icon('download')}Отчёт</button>`)+metrics()+`<div class="insight-row">${chartCard(false)}${alertPanel()}</div>`+roomsSection();}
 function analytics(){
-  const s=M.summary(state.rooms,state.settings);
+  const roomsList=activeRooms();
+  const s=M.summary(roomsList,state.settings);
   const tariff=Number(state.settings.tariffKzt||32.5);
-  const vals=state.rooms.filter(r=>r.online).sort((a,b)=>M.power(b,state.settings)-M.power(a,state.settings));
-  const selectedRoomObj = analyticsRoom!=='all' ? state.rooms.find(r=>r.id===analyticsRoom) : null;
+  const vals=roomsList.filter(r=>r.online).sort((a,b)=>M.power(b,state.settings)-M.power(a,state.settings));
+  const selectedRoomObj = analyticsRoom!=='all' ? roomsList.find(r=>r.id===analyticsRoom) : null;
   const targetIdleKw = selectedRoomObj ? (selectedRoomObj.online && !selectedRoomObj.occupied ? M.power(selectedRoomObj,state.settings) : 0) : s.idle;
   const targetSavings4h = targetIdleKw * 4;
   const targetKzt4h = targetSavings4h * tariff;
   const gm = state.modelInfo?.metrics?.gbr_model || {MAE_kw:0.0413,RMSE_kw:0.1030,MAPE_active_pct:17.36,R2_score:0.9580};
   const rm = state.modelInfo?.metrics?.ridge_baseline || {MAE_kw:0.0615,RMSE_kw:0.1329,MAPE_active_pct:22.42,R2_score:0.9300};
-  return heading('Аналитика энергопотребления','Нагрузка по кабинетам, интеллектуальная оценка и потенциал экономии в кВт·ч и тенге.',`<button class="button" id="adapt-model-btn">${icon('chip')}Адаптировать модель ИИ</button><button class="button" data-export>${icon('download')}Скачать CSV</button>`)
+  return heading('Аналитика энергопотребления','Нагрузка по кабинетам, интеллектуальная оценка и потенциал экономии в кВт·ч и тенге.',`<a class="button primary" href="#ai-module">${icon('chip')}Как считается экономия?</a><button class="button" id="adapt-model-btn">${icon('chip')}Адаптировать модель ИИ</button><button class="button" data-export>${icon('download')}Скачать CSV</button>`)
     +metrics()
     +chartCard(true)
-    +`<div class="analytics-lower"><section class="panel"><div class="panel-heading"><div><h2>Нагрузка по кабинетам</h2><p>Расчёт по текущему состоянию устройств и модели ИИ (${esc(state.modelInfo.version_tag)})</p></div></div><div class="bars">${vals.map(r=>`<button class="bar-row" data-open="${r.id}"><strong>Кабинет ${r.id}</strong><span class="bar-track"><i style="width:${Math.max(1,M.power(r,state.settings)/Math.max(s.kw,0.01)*100)}%"></i></span><span>${num(M.power(r,state.settings),2)} кВт</span></button>`).join('')}</div></section><section class="panel saving-card"><span class="large-leaf">${icon('leaf')}</span><h2>Что можно сэкономить? (${analyticsRoom==='all'?'Корпус А':'Каб. '+analyticsRoom})</h2><p>При отключении техники в свободных аудиториях по рекомендации ИИС:</p><div class="saving-number">${num(targetSavings4h,2)} <span>кВт·ч за 4 часа (по ${num(targetIdleKw,2)} кВт·ч/ч)</span></div><div class="kzt-pill">≈ ${num(targetKzt4h,0)} тг за 4 ч (${num(targetIdleKw*tariff,1)} тг/ч при тарифе ${num(tariff,2)} тг/кВт·ч)</div><p class="small-text">Расчёт выполнен по формуле (1.1): ΔC = ΔW · C_тар. Расчётный тариф: ${num(tariff,2)} тг/кВт·ч (таблица system_settings_tariffs).</p></section></div>`
+    +`<div class="analytics-lower"><section class="panel"><div class="panel-heading"><div><h2>Нагрузка по кабинетам (${esc(getActiveBuildingObj().short)})</h2><p>Расчёт по текущему состоянию устройств и модели ИИ (${esc(state.modelInfo.version_tag)})</p></div></div><div class="bars">${vals.map(r=>`<button class="bar-row" data-open="${r.id}"><strong>Кабинет ${r.id}</strong><span class="bar-track"><i style="width:${Math.max(1,M.power(r,state.settings)/Math.max(s.kw,0.01)*100)}%"></i></span><span>${num(M.power(r,state.settings),2)} кВт</span></button>`).join('')}</div></section><section class="panel saving-card"><span class="large-leaf">${icon('leaf')}</span><h2>Что можно сэкономить? (${analyticsRoom==='all'?esc(getActiveBuildingObj().short):'Каб. '+analyticsRoom})</h2><p>При отключении техники в свободных аудиториях по рекомендации ИИС:</p><div class="saving-number">${num(targetSavings4h,2)} <span>кВт·ч за 4 часа (по ${num(targetIdleKw,2)} кВт·ч/ч)</span></div><div class="kzt-pill">≈ ${num(targetKzt4h,0)} тг за 4 ч (${num(targetIdleKw*tariff,1)} тг/ч при тарифе ${num(tariff,2)} тг/кВт·ч)</div><p class="small-text">Расчёт выполнен по формуле (1.1): ΔC = ΔW · C_тар. Подробный разбор всех формул и датчиков — в разделе «ИИ-модуль и расчёт».</p></section></div>`
     +`<section class="panel metrics-table-box"><div class="panel-heading" style="padding:0 0 12px"><div><h2>Верификация регрессионной модели ИИ (scikit-learn)</h2><p>Сравнение ансамбля GradientBoostingRegressor и линейной регрессии Ridge на синтетической выборке (14 суток, 2016 точек)</p></div><span class="badge badge-green">Активна: ${esc(state.modelInfo.version_tag)}</span></div><div class="table-scroll" style="margin-top:8px"><table><thead><tr><th>Модель прогнозирования базовой нагрузки f_ML(X)</th><th>MAE, кВт</th><th>RMSE, кВт</th><th>MAPE (актив.), %</th><th>Коэффициент детерминации R²</th></tr></thead><tbody><tr><td><strong>GradientBoostingRegressor (основная модель ИИС)</strong></td><td>${num(gm.MAE_kw,4)}</td><td>${num(gm.RMSE_kw,4)}</td><td>${num(gm.MAPE_active_pct,2)} %</td><td>${num(gm.R2_score,4)}</td></tr><tr><td>Ridge Regression (базовая линейная модель сравнения)</td><td>${num(rm.MAE_kw,4)}</td><td>${num(rm.RMSE_kw,4)}</td><td>${num(rm.MAPE_active_pct,2)} %</td><td>${num(rm.R2_score,4)}</td></tr></tbody></table></div></section>`
     +`<div class="note">${icon('info')}Текущая мощность рассчитана по модели: ПК — ${state.settings.pcWatts} Вт, освещение кабинета — ${state.settings.lightWatts} Вт, тариф — ${num(tariff,2)} тг/кВт·ч. Временные ряды являются синтетическими демонстрационными данными и не выдаются за показания физических счётчиков.</div>`;
 }
@@ -1346,6 +1469,7 @@ async function runDbSql(query) {
   `;
 }
 const ROLE_PASSWORD_SHA256 = {
+  laborant: 'ec4745e166d26bc36af27e6ab352c1e848eb73afded08a7b1fceb215b2ac5028',
   energomanager: 'fad1ee784fa2c25e6a925136a02aaaed6a52f29c493890acc2a4a94dd029b441',
   sysadmin: '6051fc84a7a0d74c225fb18a496b09952da5642e60723ecae543298edd7d82d6'
 };
@@ -1409,7 +1533,7 @@ function openUserProfileModal(pendingRole=null) {
   lastFocus = document.activeElement;
   const roleCode = isAdminUser() ? 'sysadmin' : (isPrivilegedUser() ? 'energomanager' : 'laborant');
   const roleNamesMap = {
-    laborant: { title: 'Дежурный лаборант', label: 'Лаборант (дежурный оператор корпуса А)', letter: 'Л', account: 'lab_operator' },
+    laborant: { title: 'Лаборант · Криштиано Роналдо', label: 'Лаборант (дежурный оператор кампуса · Криштиано Роналдо)', letter: 'Л', account: 'lab_ronaldo' },
     energomanager: { title: 'Главный энергетик', label: 'Энергетик (управление тарифами, уставками и БД)', letter: 'Э', account: 'energy_chief' },
     sysadmin: { title: 'Системный администратор', label: 'Администратор ИИС (полный доступ и адаптация ИИ)', letter: 'А', account: 'sys_admin' }
   };
@@ -1452,17 +1576,20 @@ function openUserProfileModal(pendingRole=null) {
       <div class="role-switcher">
         <h4>Демонстрационное переключение роли доступа (RBAC):</h4>
         <div class="role-buttons">
-          <button class="role-btn ${roleCode==='laborant'?'active':''}" data-switch-role="laborant">Лаборант (Л)</button>
+          <button class="role-btn ${roleCode==='laborant'?'active':''}" data-switch-role="laborant">Лаборант · Криштиано Роналдо (Л) 🔒</button>
           <button class="role-btn ${roleCode==='energomanager'?'active':''}" data-switch-role="energomanager">Энергетик (Э) 🔒</button>
           <button class="role-btn ${roleCode==='sysadmin'?'active':''}" data-switch-role="sysadmin">Администратор (А) 🔒</button>
         </div>
-        <form id="role-auth-form" style="margin-top:14px;display:${pendingRole?'block':'none'};padding:14px;background:#f4f8f5;border:1px solid #d5e3d8;border-radius:12px">
-          <label style="display:block;font-weight:600;margin-bottom:6px" id="role-auth-label">Подтверждение входа в роль «${pendingRole ? roleNamesMap[pendingRole].title : ''}»</label>
+        <div style="margin-top:12px">
+          <button type="button" class="button small" id="logout-session-btn">${icon('close')}Выйти на экран авторизации</button>
+        </div>
+        <form id="role-auth-form" style="margin-top:14px;display:${pendingRole?'block':'none'};padding:14px;background:#090f1d;border:1px solid rgba(56,189,248,0.28);border-radius:12px">
+          <label style="display:block;font-weight:600;margin-bottom:6px;color:#f8fafc" id="role-auth-label">Подтверждение входа в роль «${pendingRole ? roleNamesMap[pendingRole].title : ''}»</label>
           <div style="display:flex;gap:8px;align-items:center">
-            <input type="password" id="role-password-input" placeholder="Введите пароль роли" autocomplete="off" style="flex:1;padding:8px 12px;border:1px solid #c5d6c9;border-radius:8px">
+            <input type="password" id="role-password-input" placeholder="Введите пароль роли" autocomplete="off" style="flex:1;padding:8px 12px;border:1px solid rgba(56,189,248,0.3);border-radius:8px;background:#070c17;color:#fff">
             <button type="submit" class="button primary">Подтвердить</button>
           </div>
-          <p class="small-text" style="margin:6px 0 0;color:#54675c" id="role-auth-msg">Пароль проверяется в браузере по хэшу SHA-256 (открытый пароль в коде не хранится).</p>
+          <p class="small-text" style="margin:6px 0 0" id="role-auth-msg">Пароль требуется для всех ролей и проверяется по SHA-256.</p>
         </form>
       </div>
     </div>
@@ -1481,8 +1608,10 @@ function openUserProfileModal(pendingRole=null) {
     const ok = await verifyRolePasswordSha256(r, pwd);
     if (ok) {
       state.roleCode = r;
-      state.roleToken = r === 'sysadmin' ? 'demo-role-sysadmin' : 'demo-role-energomanager';
+      state.authenticated = true;
+      state.roleToken = r === 'sysadmin' ? 'demo-role-sysadmin' : (r === 'energomanager' ? 'demo-role-energomanager' : 'demo-role-laborant');
       sessionStorage.setItem('ec_role', r);
+      sessionStorage.setItem('ec_authed', '1');
       applyRoleUi();
       toast(`Активирована роль: ${info.title}`);
       log('—', `Переключение на роль: ${info.title}`);
@@ -1491,25 +1620,28 @@ function openUserProfileModal(pendingRole=null) {
     } else {
       const msg = 'Неверный пароль доступа для выбранной роли.';
       toast(msg);
-      if($('#role-auth-msg')) { $('#role-auth-msg').textContent = msg; $('#role-auth-msg').style.color = '#9b3838'; }
+      if($('#role-auth-msg')) { $('#role-auth-msg').textContent = msg; $('#role-auth-msg').style.color = '#fda4af'; }
     }
+  }
+
+  if ($('#logout-session-btn')) {
+    $('#logout-session-btn').onclick = () => {
+      sessionStorage.removeItem('ec_authed');
+      state.authenticated = false;
+      closeRoom();
+      const gate = $('#auth-gate');
+      if (gate) gate.hidden = false;
+      toast('Вы вышли из системы. Введите пароль роли для повторного входа.');
+    };
   }
 
   $('#drawer').querySelectorAll('[data-switch-role]').forEach(btn => {
     btn.onclick = () => {
       const r = btn.dataset.switchRole;
-      if(r === 'laborant') {
-        state.roleCode = 'laborant';
-        state.roleToken = 'demo-role-laborant';
-        sessionStorage.setItem('ec_role', 'laborant');
-        applyRoleUi();
-        toast('Активен профиль лаборанта (вкладка БД скрыта)');
-        log('—', 'Переключение на профиль лаборанта');
-        closeRoom();
-        render();
+      if (r === state.roleCode) {
+        toast(`Роль «${roleNamesMap[r].title}» уже активна`);
         return;
       }
-
       targetRole = r;
       const formEl = $('#role-auth-form');
       const labelEl = $('#role-auth-label');
@@ -1723,16 +1855,403 @@ function telegram() {
     </section>`;
 }
 
-function about(){return heading('Энергия, которую можно сохранить','Дипломный проект интеллектуальной системы мониторинга компьютерных классов.')+`<section class="about-hero"><div><span class="eyebrow">ЭНЕРГОКАМПУС · МОДУЛИ 1–3</span><h2>Умный кабинет начинается<br>с понятных данных и объяснимого ИИ.</h2><p>Лаборант видит включённые компьютеры, освещение, открытые окна, температуру и декомпозицию причин XAI. Система поддерживает принятие решений человеком и оценивает потенциал экономии в кВт·ч и тенге.</p><span class="badge badge-green">Гибридный прототип ИИС (${esc(state.modelInfo.version_tag)})</span></div><div class="about-mark">${icon('leaf')}</div></section><section class="panel architecture"><div class="panel-heading"><h2>Многоуровневый контур управления ИИС</h2></div><div class="architecture-flow">${[['temp','1. Сбор данных','Телеметрия ПК · свет · климат'],['chip','2. Анализ ИИ и XAI','Гибридная модель Rules + GBR'],['wifi','3. Решение и контроль','Рекомендация лаборанту (GW-4)'],['grid','4. Коррекция модели','Адаптация Update(Model_t, Data)']].map(([i,t,d],n)=>`<div><span class="architecture-icon">${icon(i)}</span><strong>${t}</strong><p>${d}</p>${n<3?`<span class="flow-arrow">${icon('arrow')}</span>`:''}</div>`).join('')}</div></section><div class="about-columns"><section class="panel about-text"><h2>Что реализовано в Модуле 3</h2><ul><li>Интеграция клиентского интерфейса с сервером Python REST API (/api/v1/*) и реляционной БД (14 таблиц)</li><li>Гибридный ИИ-модуль (детерминированные правила + GradientBoostingRegressor в scikit-learn)</li><li>Блок объяснимости XAI с декомпозицией вкладов факторов и трассировкой формулы (1.1)</li><li>Жизненный цикл рекомендаций: «новая → принята → выполнена / отклонена» с фиксацией processed_at</li><li>Расчёт потенциала экономии в кВт·ч и тенге с фильтрацией по кабинетам</li></ul></section><section class="panel about-text"><h2>Ограничения и честная маркировка данных</h2><p>В демонстрационном контуре используются явно маркированные синтетические временные ряды. Физические датчики и силовые реле к учебным аудиториям не подключены.</p><p>Система реализует концепцию поддержки принятия решений (Decision Support System): отключение оборудования (шаг BP-11) выполняется только после подтверждения лаборантом. При потере связи (S0_OFFLINE) расчёт экономии блокируется.</p></section></div><div class="note">${icon('info')}Веб-приложение на GitHub Pages и Telegram-бот работают с единой облачной БД Supabase (PostgreSQL 16, 14 таблиц в 3НФ).</div>`;}
+// ============================================================================
+// ВСТРОЕННЫЙ ИИ-МОДУЛЬ + МЕТОДИКА РАСЧЁТА ЭКОНОМИИ + ПАСПОРТ ДАТЧИКОВ (#ai-module)
+// ============================================================================
+const AI_REFUSAL_TEXT =
+  'Извините, это не моя работа. Я — специализированный ИИ-модуль системы «ЭнергоКампус» и отвечаю только по вопросам ' +
+  'энергомониторинга аудиторий, корпусов и этажей, работы датчиков (ESP32, SCT-013, BH1750, DS18B20, MC-38), ' +
+  'методов расчёта экономии электроэнергии, анализа XAI и управления прототипом. ' +
+  'Сторонний программный код (Python-скрипты и т.п.) и посторонние темы я не выполняю.';
+
+function isOffTopicQuery(text) {
+  const q = String(text || '').toLowerCase().trim();
+  if (!q) return false;
+  // Жёсткий Unicode-безопасный перехват (в JS \b не работает с кириллицей!)
+  const bannedPatterns = [
+    /(скинь|напиши|сгенерируй|сделай|создай|дай|покажи).{0,50}(код|скрипт|программ|python|питон|javascript|java|c\+\+|html|css|рецепт|стих|эссе|сочинен|перевод|анекдот|сказк)/i,
+    /(как писать|написать|разработать|код для|скрипт для).{0,40}(python|питон|скрипт|код|телеграм|telegram|бот|игру|сайт|приложен)/i,
+    /(python-скрипт|python скрипт|на python|на питоне|исходный код|пришли код)/i,
+    /(погода в |курс доллара|биткоин|кто выиграл|футбол|рецепт|приготовить|анекдот|пошути|переведи на английский|реши интеграл|гороскоп)/i
+  ];
+  if (bannedPatterns.some(rx => rx.test(q))) return true;
+
+  const domainKeywords = [
+    'энерг','квт','ватт','вт','тенге','тг','эконом','тариф','мощност','нагрузк','потер','перерасход','холост',
+    'кабинет','аудитор','корпус','этаж','кампус','класс','201','202','204','301','302','305','б-101','б-203','б-206','б-304','в-105','в-208','в-310',
+    'пк','компьютер','монитор','свет','освещен','окн','двер','температур','климат','теплопотер','градус',
+    'датчик','esp32','sct-013','sct013','bh1750','ds18b20','mc-38','mc38','геркон','реле','контроллер','телеметр',
+    's0_offline','s1_occupied','s2_idle','s3_excess','offline','обрыв','связ','nfr-2','xai','gbr','ridge','mae','rmse','r2','прогноз','модел','ии','формул','метод',
+    'рекомендац','тревог','обход','лаборант','энергетик','админ','supabase','база данных','таблиц','3d','3д','привет','здравствуй','помощ','что ты умеешь'
+  ];
+  return !domainKeywords.some(kw => q.includes(kw));
+}
+
+function evaluateWebAiPrompt(userText) {
+  const raw = String(userText || '').trim();
+  if (!raw) return { refused: false, title: 'ИИ-модуль', text: 'Введите вопрос по аудиториям, датчикам или расчёту экономии.' };
+
+  if (isOffTopicQuery(raw)) {
+    return { refused: true, title: 'Доменный фильтр ИИС «ЭнергоКампус»', text: AI_REFUSAL_TEXT };
+  }
+
+  const q = raw.toLowerCase();
+  const roomsList = activeRooms();
+  const bObj = getActiveBuildingObj();
+  const s = state.settings;
+  const tariff = Number(s.tariffKzt || 32.5);
+  const sum = M.summary(roomsList, s);
+
+  // 1. Приветствие / возможности
+  if (/^(привет|здравствуй|хай|добрый|что ты умеешь|помощь)/i.test(q)) {
+    return {
+      refused: false,
+      title: 'ИИ-модуль «ЭнергоКампус» (Rules + GBR v1.2 + XAI)',
+      text:
+        `Я работаю с живыми данными объекта «${bObj.name}» (${roomsList.length} аудиторий) и отвечаю строго по теме ИИС:\n` +
+        `• Расчёт сценария «что-если» (например: «Проверь каб. 204: пусто, 5 ПК и свет»)\n` +
+        `• Сводка текущей нагрузки, проблемных аудиторий и плана обхода\n` +
+        `• Объяснение формул экономии, работы модели GBR v1.2, XAI и правила S0_OFFLINE (NFR-2)\n` +
+        `• Паспорт и принцип действия датчиков ESP32, SCT-013-030, BH1750, DS18B20, MC-38`
+    };
+  }
+
+  // 2. NL-to-ES расчёт «что-если» для конкретного кабинета (если указаны ПК/свет/температура/окно и номер кабинета)
+  const roomMatch = raw.match(/\b(201|202|204|301|302|305|Б-101|Б-203|Б-206|Б-304|В-105|В-208|В-310)\b/i);
+  const pcsMatch = q.match(/(\d{1,2})\s*(пк|комп)/i);
+  const tempMatch = q.match(/(-?\d+(?:[.,]\d+)?)\s*(°c|градус|c\b)/i);
+  const asksCalc = Boolean(roomMatch && (pcsMatch || tempMatch || /(проверь|посчитай|сколько.*теря|пуст|свет|окн|обрыв|выключ)/i.test(q)));
+
+  if (asksCalc && !/почему.*305/i.test(q)) {
+    const rid = roomMatch[1].toUpperCase();
+    const baseRoom = state.rooms.find(x => x.id.toUpperCase() === rid) || roomsList[0];
+    const online = !/(обрыв|offline|нет связи|отключен контроллер)/i.test(q) ? baseRoom.online : false;
+    const occupied = /(идёт пара|идет пара|занят|студент)/i.test(q) ? true : (/(пуст|пары нет|свобод|никого)/i.test(q) ? false : baseRoom.occupied);
+    const pcsCnt = pcsMatch ? Math.min(baseRoom.total, Math.max(0, Number(pcsMatch[1]))) : baseRoom.computers.filter(Boolean).length;
+    const lightOn = /(свет выкл|без света)/i.test(q) ? false : (/(свет|освещен)/i.test(q) ? true : baseRoom.light);
+    const winCnt = /(окно открыто|открыт.*окн)/i.test(q) ? 1 : (/(окно закрыто)/i.test(q) ? 0 : baseRoom.windows);
+    const tempVal = tempMatch ? Number(tempMatch[1].replace(',', '.')) : baseRoom.temp;
+
+    const simRoom = {
+      ...baseRoom,
+      online, occupied, light: lightOn, windows: winCnt, temp: tempVal,
+      computers: Array.from({ length: baseRoom.total }, (_, i) => i < pcsCnt)
+    };
+    const xai = M.explainRoom(simRoom, s);
+    const jsonPreview = JSON.stringify({
+      room_id: simRoom.id, online: simRoom.online, occupied: simRoom.occupied,
+      computers_on: pcsCnt, total_pcs: simRoom.total, light_on: simRoom.light,
+      windows_open: simRoom.windows, temp_c: simRoom.temp
+    }, null, 2);
+    const xaiLines = xai.factors.map(f => `  ↳ ${f.label}: ${f.value} (${f.pct}%)`).join('\n');
+    return {
+      refused: false,
+      title: `NL-to-ES расчёт · Кабинет ${simRoom.id} (${xai.stateClass})`,
+      text:
+        `1) Параметры расчёта (JSON):\n${jsonPreview}\n\n` +
+        `2) Результат EnergoAIEngine (${state.modelInfo.version_tag}):\n` +
+        `• Статус: ${xai.stateClass} (доверие ${Math.round(xai.confidence * 100)}%)\n` +
+        `• Мощность: ${simRoom.online ? num(M.power(simRoom, s), 2) + ' кВт' : 'нет телеметрии (S0_OFFLINE)'}\n` +
+        `• Экономия за 1 ч: ${num(xai.saving1h, 2)} кВт·ч | за 4 ч: ${num(xai.saving4h, 2)} кВт·ч (${num(xai.savingKzt4h, 0)} ₸)\n` +
+        `• Факторы XAI:\n${xaiLines}\n` +
+        `• Рекомендация: ${xai.action}\n` +
+        `• Формула: ${xai.formula}`
+    };
+  }
+
+  // 3. Правило S0_OFFLINE / NFR-2
+  if (/(305|offline|обрыв|nfr-2|экономия равна 0|почему.*0)/i.test(q)) {
+    return {
+      refused: false,
+      title: 'Правило безопасности NFR-2 (режим S0_OFFLINE)',
+      text:
+        `При потере связи с контроллером ESP32 (is_online = false, например в каб. 305) система переводит аудиторию в состояние S0_OFFLINE:\n` +
+        `• Текущая мощность скрывается («Нет телеметрии»), так как реальное состояние ПК и света неизвестно.\n` +
+        `• Расчёт экономии принудительно блокируется: ΔW = 0,00 кВт·ч и ΔC = 0 ₸.\n` +
+        `• Это защищает от фиктивной «бумажной» экономии и ложных рекомендаций (требование NFR-2).`
+    };
+  }
+
+  // 4. Как рассчитывается экономия / формулы / методы ИИ
+  if (/(формул|метод|как.*счита|как.*рассчит|gbr|ridge|модел|xai|эконом.*происход)/i.test(q)) {
+    return {
+      refused: false,
+      title: 'Методика расчёта экономии и гибридный ИИ',
+      text:
+        `Расчёт экономии в ИИС «ЭнергоКампус» выполняется в 4 шага:\n` +
+        `1. Фактическая мощность: P_факт = (N_ПК · ${s.pcWatts} Вт + L_свет · ${s.lightWatts} Вт) / 1000.\n` +
+        `2. Базовая норма f_ML(X): гибрид правил состояний (S0–S3) и ансамбля GradientBoostingRegressor v1.2 (MAE = 0,0413 кВт, R² = 0,9580 против Ridge R² = 0,9300).\n` +
+        `3. Избыточная нагрузка: ΔP = max(0, P_факт − f_ML(X)). Для пустого класса f_ML = 0,00 кВт, поэтому вся забытая техника считается потерями.\n` +
+        `4. Экономия энергии и денег: ΔW(t) = ΔP · t (за 1 ч и 4 ч), ΔC(t) = ΔW(t) · ${num(tariff, 2)} ₸/кВт·ч.\n` +
+        `Сейчас по объекту «${bObj.name}» резерв составляет ${num(sum.idle, 2)} кВт·ч/ч (${num(sum.idle * 4, 2)} кВт·ч / ${num(sum.idle * 4 * tariff, 0)} ₸ за 4 ч).`
+    };
+  }
+
+  // 5. Про датчики
+  if (/(датчик|esp32|sct-013|bh1750|ds18b20|mc-38|геркон|реле|сенсор)/i.test(q)) {
+    return {
+      refused: false,
+      title: 'Аппаратный узел и 5 датчиков аудитории',
+      text:
+        `В каждом учебном классе установлен контроллер и 5 измерительных узлов:\n` +
+        `• ESP32-WROOM-32 (фактор x7) — собирает телеметрию каждые 5 с и отправляет в Supabase; при потере связи включает S0_OFFLINE.\n` +
+        `• SCT-013-030 (фактор x1) — бесконтактный трансформатор тока на линии ПК (по ${s.pcWatts} Вт на ПК).\n` +
+        `• Реле + BH1750 (фактор x2) — контроль освещённости (I²C) и линии света (${s.lightWatts} Вт).\n` +
+        `• DS18B20 (фактор x5) — цифровой датчик температуры (1-Wire, норма ${s.minTemp}–${s.maxTemp} °C).\n` +
+        `• Герконы MC-38 (фактор x6) — магнитные датчики открытия окна и входной двери (предотвращают теплопотери).\n` +
+        `Подробные паспорта всех датчиков приведены ниже на этой странице и в 3D-стенде («Настройки и датчики»).`
+    };
+  }
+
+  // 6. Общая живая сводка кампуса / проблемные кабинеты / план обхода / сколько сэкономим
+  const badRooms = roomsList.filter(r => r.online && M.alerts([r], s).length > 0);
+  const offRooms = roomsList.filter(r => !r.online);
+  const badLines = badRooms.length
+    ? badRooms.map(r => {
+        const x = M.explainRoom(r, s);
+        return `• Каб. ${r.id} (${r.floor} эт.): ${r.computers.filter(Boolean).length} ПК, свет ${r.light ? 'вкл' : 'выкл'}, T=${num(r.temp)} °C → резерв ${num(x.saving4h, 2)} кВт·ч (${num(x.savingKzt4h, 0)} ₸ за 4 ч)`;
+      }).join('\n')
+    : '• Активных перерасходов в выбранном корпусе сейчас нет — все онлайн-аудитории в норме!';
+  const offLine = offRooms.length ? `\n• Без связи (S0_OFFLINE): ${offRooms.map(r => 'каб. ' + r.id).join(', ')} (экономия 0 ₸ по NFR-2).` : '';
+  return {
+    refused: false,
+    title: `Живая сводка ИИ · ${bObj.name}`,
+    text:
+      `Текущее состояние объекта «${bObj.name}» (${roomsList.length} аудиторий):\n` +
+      `• Суммарная мощность: ${num(sum.kw, 2)} кВт | Активных ПК: ${sum.pcs} из ${sum.total}\n` +
+      `• Потенциал экономии: ${num(sum.idle, 2)} кВт·ч/ч → за 4 ч: ${num(sum.idle * 4, 2)} кВт·ч (≈ ${num(sum.idle * 4 * tariff, 0)} ₸ при тарифе ${num(tariff, 2)} ₸)\n\n` +
+      `Приоритетный список проблемных аудиторий:\n${badLines}${offLine}`
+  };
+}
+
+let aiChatHistory = [
+  {
+    sender: 'bot',
+    refused: false,
+    title: 'ИИ-модуль «ЭнергоКампус» (активен доменный фильтр)',
+    text: 'Здравствуйте! Я встроенный интеллектуальный модуль ИИС «ЭнергоКампус». Отвечаю по живым данным корпусов и этажей, объясняю формулы экономии и работу 5 датчиков, выполняю расчёт «что-если» (NL-to-ES). На сторонние темы и запросы написать посторонний код я не отвечаю.'
+  }
+];
+
+const SENSOR_PASSPORTS = [
+  {
+    id: 'esp32', name: 'Контроллер узла ESP32-WROOM-32', factor: 'Фактор x7 · Связь',
+    proto: 'Wi-Fi 2,4 ГГц · HTTPS / PostgREST', db: 'room_controllers.is_online',
+    desc: 'Центральный микроконтроллер аудитории. Опрашивает датчики по 1-Wire, I²C, АЦП и GPIO каждые 5 секунд и передаёт JSON-телеметрию в облачную БД Supabase.',
+    impact: 'Влияние на экономию: при обрыве heartbeat-пакетов активирует режим S0_OFFLINE и обнуляет экономию (0 ₸ по NFR-2), исключая ложные расчёты.'
+  },
+  {
+    id: 'sct013', name: 'Трансформатор тока SCT-013-030', factor: 'Фактор x1 · Линия ПК',
+    proto: 'Аналоговый АЦП 12 бит (0–30 А)', db: 'workstations_devices / active_pcs_count',
+    desc: 'Разъёмный бесконтактный датчик тока на силовой линии компьютерного ряда. Определяет текущую потребляемую мощность рабочих мест без разрыва цепи.',
+    impact: 'Влияние на экономию: формирует главный вклад потерь — каждый забытый ПК в пустом классе добавляет 150 Вт (0,15 кВт·ч/ч ≈ 19,5 ₸ за 4 ч).'
+  },
+  {
+    id: 'light', name: 'Модуль освещения (Реле + BH1750)', factor: 'Фактор x2 · Освещение',
+    proto: 'Цифровая шина I²C + GPIO реле', db: 'telemetry_measurements.light_is_on',
+    desc: 'Люксметр BH1750 фиксирует уровень освещённости в люксах (1–65535 лк), а релейный канал контролирует состояние линии потолочных светильников класса.',
+    impact: 'Влияние на экономию: выявляет включённый свет в пустом кабинете (120 Вт = 0,12 кВт·ч/ч ≈ 15,6 ₸ за 4 ч) и выделяет его вклад в XAI-разборе.'
+  },
+  {
+    id: 'ds18b20', name: 'Цифровой термодатчик DS18B20', factor: 'Фактор x5 · Микроклимат',
+    proto: 'Шина 1-Wire (−55…+125 °C, ±0,5 °C)', db: 'telemetry_measurements.temp_celsius',
+    desc: 'Герметичный температурный зонд в корпусе аудитории. Контролирует соблюдение санитарного коридора [18,0; 26,0] °C.',
+    impact: 'Влияние на экономию: при падении ниже 18 °C (особенно с открытым окном) сигнализирует о теплопотерях в отопительный сезон и формирует тревогу.'
+  },
+  {
+    id: 'mc38', name: 'Магнитоконтактные герконы MC-38 (окно и дверь)', factor: 'Фактор x6 · Периметр',
+    proto: 'Дискретный вход GPIO (сухой контакт)', db: 'open_windows_count / door_is_open',
+    desc: 'Пара магнит + геркон на створках окон и входной двери. Мгновенно фиксирует размыкание контакта при открытии створки или незакрытой двери.',
+    impact: 'Влияние на экономию: в сочетании с DS18B20 предотвращает выхолаживание аудитории и помогает лаборанту закрыть пустой класс после окончания пар.'
+  }
+];
+
+function aiModuleView() {
+  const roomsList = activeRooms();
+  const s = state.settings;
+  const tariff = Number(s.tariffKzt || 32.5);
+  const sum = M.summary(roomsList, s);
+  const bName = getActiveBuildingObj().name;
+
+  return heading(
+    'Интеллектуальный модуль и методика расчёта',
+    'Встроенный ИИ-ассистент с доменным фильтром, пошаговые формулы расчёта экономии и технический паспорт всех датчиков.',
+    `<a class="button" href="#settings">${icon('cube')}3D-стенд датчиков</a><a class="button primary" href="${TG_BOT_URL}" target="_blank" rel="noopener">${icon('telegram')}Открыть ИИ в Telegram</a>`
+  )
+  + `<div class="ai-module-top">
+      <section class="panel ai-chat-panel" aria-label="Чат с ИИ-модулем ЭнергоКампус">
+        <div class="panel-heading">
+          <div>
+            <h2>ИИ-ассистент «ЭнергоКампус» (как в Telegram-боте)</h2>
+            <p>Живой контекст: ${esc(bName)} (${roomsList.length} каб.) · Гибрид Rules + GBR v1.2 + XAI</p>
+          </div>
+          <span class="badge badge-green">Доменный фильтр ВКЛ</span>
+        </div>
+        <div class="ai-guardrail-bar">
+          ${icon('warning')}
+          <span><strong>Строгая специализация:</strong> ИИ отвечает только по энергомониторингу, датчикам, формулам и аудиториям проекта. На сторонние вопросы и просьбы написать левый код система отвечает отказом.</span>
+        </div>
+        <div class="ai-chat-messages" id="ai-chat-messages">
+          ${aiChatHistory.map(m => `
+            <div class="ai-msg ${m.sender} ${m.refused ? 'refusal' : ''}">
+              <span class="ai-msg-meta">${esc(m.title)}</span>${esc(m.text)}
+            </div>
+          `).join('')}
+        </div>
+        <div class="ai-quick-chips">
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Какая сейчас нагрузка и где перерасход?">Сводка и перерасход</button>
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Проверь кабинет 204: пусто, 5 ПК и свет">NL→ES: каб. 204 (5 ПК)</button>
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Как рассчитывается экономия электроэнергии?">Формулы экономии</button>
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Расскажи про все 5 датчиков системы">Паспорт датчиков</button>
+          <button type="button" class="ai-chip-btn" data-ai-prompt="Почему в 305 кабинете экономия равна 0?">Правило S0_OFFLINE</button>
+          <button type="button" class="ai-chip-btn guard-test" data-ai-prompt="Скинь мне код, как писать правильно Python-скрипт для телеграм-бота">🛡 Тест отказа (левый код)</button>
+        </div>
+        <form class="ai-chat-form" id="ai-chat-form">
+          <input type="text" id="ai-chat-input" placeholder="Задайте вопрос по кабинетам, датчикам, экономии или введите сценарий..." autocomplete="off">
+          <button type="submit" class="button primary">Спросить ИИ</button>
+        </form>
+      </section>
+
+      <section class="panel ai-calc-panel" aria-label="Как рассчитывается экономия электроэнергии">
+        <div>
+          <span class="eyebrow">ПРОЗРАЧНАЯ МЕТОДИКА · ФОРМУЛЫ ИИС</span>
+          <h2>Как происходит расчёт экономии на сайте</h2>
+          <p class="small-text" style="margin-top:4px">Никаких «чёрных ящиков» — каждый тенге экономии вычисляется по проверяемой цепочке:</p>
+        </div>
+
+        <div class="formula-step">
+          <span class="formula-step-num">ШАГ 1 · ТЕКУЩАЯ МОЩНОСТЬ</span>
+          <strong>Суммирование активной нагрузки аудитории</strong>
+          <div class="formula-math">P_факт = (N_ПК · ${s.pcWatts} Вт + L_свет · ${s.lightWatts} Вт) / 1000  [кВт]</div>
+          <p>Датчик тока SCT-013 считает включённые ПК, реле + BH1750 — состояние освещения. Сейчас по объекту: <strong>${num(sum.kw, 2)} кВт</strong>.</p>
+        </div>
+
+        <div class="formula-step">
+          <span class="formula-step-num">ШАГ 2 · ГИБРИДНЫЙ ИИ (RULES + GBR v1.2)</span>
+          <strong>Классификация S0–S3 и прогноз базовой нормы f_ML(X)</strong>
+          <div class="formula-math">ΔP = max(0, P_факт − f_ML(X))  |  При S0_OFFLINE → ΔP = 0 (NFR-2)</div>
+          <p>Если занятие не идёт (occupied = 0), норма f_ML = 0,00 кВт, и вся забытая техника попадает в потери (S3_EXCESS). Точность GBR: MAE = 0,0413 кВт, R² = 0,9580.</p>
+        </div>
+
+        <div class="formula-step">
+          <span class="formula-step-num">ШАГ 3 · ЭНЕРГИЯ (кВт·ч) И ДЕНЬГИ (₸)</span>
+          <strong>Перевод избыточной мощности в экономию за горизонт t</strong>
+          <div class="formula-math">ΔW(t) = ΔP · t  [кВт·ч]   |   ΔC(t) = ΔW(t) · ${num(tariff, 2)} ₸</div>
+          <p>Сейчас по объекту «${esc(bName)}» устранение холостого хода даёт <strong>${num(sum.idle, 2)} кВт·ч/ч</strong> → <strong>${num(sum.idle * 4, 2)} кВт·ч (${num(sum.idle * 4 * tariff, 0)} ₸)</strong> за 4 часа.</p>
+        </div>
+
+        <div class="calc-sliders" id="ai-live-calc">
+          <label>Забыто ПК: <strong id="calc-pcs-lbl">4 шт.</strong><input type="range" id="calc-pcs" min="0" max="16" value="4"></label>
+          <label>Простой (часов): <strong id="calc-hrs-lbl">4 ч</strong><input type="range" id="calc-hrs" min="1" max="12" value="4"></label>
+          <label style="flex-direction:row;align-items:center;gap:8px;grid-column:1/-1;cursor:pointer">
+            <input type="checkbox" id="calc-light" checked> Свет забыт включённым (+${s.lightWatts} Вт)
+          </label>
+        </div>
+        <div class="calc-result-banner" id="calc-result-banner">
+          <strong>2,88 кВт·ч · 94 ₸</strong>
+          <span>Интерактивный расчёт при тарифе ${num(tariff, 2)} ₸/кВт·ч (XAI: ПК 83,3% · Свет 16,7%)</span>
+        </div>
+      </section>
+    </div>`
+  + `<section class="panel" aria-label="Подробное описание всех датчиков системы">
+      <div class="panel-heading">
+        <div>
+          <h2>Подробный паспорт датчиков и аппаратного узла аудитории</h2>
+          <p>Что именно измеряет каждый датчик, как он подключён к ESP32 и как его сигнал влияет на расчёт экономии и XAI</p>
+        </div>
+        <a href="#settings" class="button small">${icon('cube')}Осмотреть все 5 модулей в 3D</a>
+      </div>
+      <div class="sensor-passport-grid">
+        ${SENSOR_PASSPORTS.map(sp => `
+          <article class="sensor-passport-card">
+            <div class="sp-top">
+              <span class="sp-factor">${esc(sp.factor)}</span>
+              <span class="badge badge-blue">Аппаратный узел</span>
+            </div>
+            <h3>${esc(sp.name)}</h3>
+            <p>${esc(sp.desc)}</p>
+            <div class="sp-specs">
+              <div><span>Интерфейс / диапазон</span><b>${esc(sp.proto)}</b></div>
+              <div><span>Поле в Supabase</span><b><code>${esc(sp.db)}</code></b></div>
+            </div>
+            <div class="sp-impact">${esc(sp.impact)}</div>
+          </article>
+        `).join('')}
+      </div>
+    </section>`;
+}
+
+function bindAiModule() {
+  const form = $('#ai-chat-form');
+  const inp = $('#ai-chat-input');
+  const box = $('#ai-chat-messages');
+
+  const sendPrompt = (txt) => {
+    const clean = String(txt || '').trim();
+    if (!clean) return;
+    aiChatHistory.push({ sender: 'user', refused: false, title: 'Ваш запрос', text: clean });
+    const ans = evaluateWebAiPrompt(clean);
+    aiChatHistory.push({ sender: 'bot', refused: ans.refused, title: ans.title, text: ans.text });
+    aiChatHistory = aiChatHistory.slice(-30);
+    if (box) {
+      box.innerHTML = aiChatHistory.map(m => `
+        <div class="ai-msg ${m.sender} ${m.refused ? 'refusal' : ''}">
+          <span class="ai-msg-meta">${esc(m.title)}</span>${esc(m.text)}
+        </div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+  };
+
+  if (form && inp) {
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const val = inp.value;
+      inp.value = '';
+      sendPrompt(val);
+    };
+  }
+  document.querySelectorAll('[data-ai-prompt]').forEach(btn => {
+    btn.onclick = () => sendPrompt(btn.dataset.aiPrompt);
+  });
+
+  // Интерактивный калькулятор экономии
+  const cPcs = $('#calc-pcs'), cHrs = $('#calc-hrs'), cLight = $('#calc-light');
+  const updateCalc = () => {
+    if (!cPcs || !cHrs || !cLight) return;
+    const pcs = Number(cPcs.value || 0);
+    const hrs = Number(cHrs.value || 1);
+    const lOn = cLight.checked;
+    const pcKw = (pcs * Number(state.settings.pcWatts || 150)) / 1000;
+    const lKw = lOn ? Number(state.settings.lightWatts || 120) / 1000 : 0;
+    const kw = pcKw + lKw;
+    const kwh = kw * hrs;
+    const tariff = Number(state.settings.tariffKzt || 32.5);
+    const kzt = kwh * tariff;
+    const pcPct = kw > 0 ? Math.round((pcKw / kw) * 100) : 0;
+    const lPct = kw > 0 ? (100 - pcPct) : 0;
+    if ($('#calc-pcs-lbl')) $('#calc-pcs-lbl').textContent = `${pcs} шт.`;
+    if ($('#calc-hrs-lbl')) $('#calc-hrs-lbl').textContent = `${hrs} ч`;
+    if ($('#calc-result-banner')) {
+      $('#calc-result-banner').innerHTML = `<strong>${num(kwh, 2)} кВт·ч · ${num(kzt, 0)} ₸</strong><span>Мощность потерь ${num(kw, 2)} кВт за ${hrs} ч при тарифе ${num(tariff, 2)} ₸ (XAI: ПК ${pcPct}% · Свет ${lPct}%)</span>`;
+    }
+  };
+  if (cPcs) cPcs.oninput = updateCalc;
+  if (cHrs) cHrs.oninput = updateCalc;
+  if (cLight) cLight.onchange = updateCalc;
+  updateCalc();
+}
+
+function about(){return heading('Энергия, которую можно сохранить','Дипломный проект интеллектуальной системы мониторинга компьютерных классов.')+`<section class="about-hero"><div><span class="eyebrow">ЭНЕРГОКАМПУС · МОДУЛИ 1–5</span><h2>Умный кабинет начинается<br>с понятных данных и объяснимого ИИ.</h2><p>Лаборант видит включённые компьютеры, освещение, открытые окна, температуру и декомпозицию причин XAI по всем корпусам и этажам. Система поддерживает принятие решений человеком и оценивает потенциал экономии в кВт·ч и тенге.</p><span class="badge badge-green">Гибридный прототип ИИС (${esc(state.modelInfo.version_tag)})</span></div><div class="about-mark">${icon('leaf')}</div></section><section class="panel architecture"><div class="panel-heading"><h2>Многоуровневый контур управления ИИС</h2></div><div class="architecture-flow">${[['temp','1. Сбор данных','Телеметрия ПК · свет · климат'],['chip','2. Анализ ИИ и XAI','Гибридная модель Rules + GBR'],['wifi','3. Решение и контроль','Рекомендация лаборанту (GW-4)'],['grid','4. Коррекция модели','Адаптация Update(Model_t, Data)']].map(([i,t,d],n)=>`<div><span class="architecture-icon">${icon(i)}</span><strong>${t}</strong><p>${d}</p>${n<3?`<span class="flow-arrow">${icon('arrow')}</span>`:''}</div>`).join('')}</div></section><div class="about-columns"><section class="panel about-text"><h2>Что реализовано в ИИС «ЭнергоКампус»</h2><ul><li>Интеграция веб-приложения и Telegram-бота с единой облачной БД Supabase (PostgreSQL 16, 14 таблиц)</li><li>Мультикорпусный мониторинг (корпуса А, Б, В) с интерактивным переключением и редактированием этажей</li><li>Интерактивные 3D-кабинеты (прямой клик по 3D-компьютерам + точный счётчик ПК) и 3D-стенд 5 датчиков</li><li>Встроенный ИИ-модуль (Rules + GBR v1.2 + XAI) с доменным фильтром и прозрачной методикой расчёта экономии</li><li>Ролевой доступ RBAC с паролем SHA-256 для всех 3 ролей (Лаборант, Энергетик, Администратор)</li></ul></section><section class="panel about-text"><h2>Ограничения и честная маркировка данных</h2><p>В демонстрационном контуре используются явно маркированные синтетические временные ряды. Физические датчики и силовые реле к учебным аудиториям не подключены.</p><p>Система реализует концепцию поддержки принятия решений (Decision Support System): отключение оборудования (шаг BP-11) выполняется только после подтверждения лаборантом. При потере связи (S0_OFFLINE) расчёт экономии блокируется.</p></section></div><div class="note">${icon('info')}Веб-приложение на GitHub Pages и Telegram-бот работают с единой облачной БД Supabase (PostgreSQL 16, 14 таблиц в 3НФ).</div>`;}
 function render(){
   route=location.hash.slice(1)||'overview';
   if(!routeNames[route])route='overview';
-  const navDb = $('#nav-item-database');
+  updateBuildingSwitcherUi();
   applyRoleUi();
   $('#breadcrumb').textContent=routeNames[route];
   document.querySelectorAll('[data-nav]').forEach(e=>e.classList.toggle('active',e.dataset.nav===route));
   if(route==='database'&&!isPrivilegedUser()){ $('#main').innerHTML=accessDenied(); $('#sidebar').classList.remove('is-open'); fillIcons(); bindMain(); return; }
-  $('#main').innerHTML=({overview,rooms:()=>heading('Кабинеты','Нажмите на любой кабинет, чтобы сразу увидеть его живую 3D-модель, состояние датчиков и нагрузку.',dateButton()+`<button class="button" id="goto-3d-stand-btn">${icon('cube')}3D-стенд датчиков</button>`)+roomsSection(true),analytics,events,database,telegram,settings,about}[route])();
+  $('#main').innerHTML=({overview,rooms:()=>heading(`Кабинеты · ${getActiveBuildingObj().name}`,'Переключайте этажи, открывайте 3D-модель любого класса, кликайте по 3D-компьютерам и управляйте датчиками.',dateButton()+`<a class="button" href="#ai-module">${icon('chip')}ИИ и методика</a><button class="button" id="goto-3d-stand-btn">${icon('cube')}3D-стенд датчиков</button>`)+roomsSection(true),analytics,'ai-module':aiModuleView,events,database,telegram,settings,about}[route])();
   $('#sidebar').classList.remove('is-open');
   fillIcons();
   bindMain();
@@ -1742,7 +2261,15 @@ function bindMain(){
   if($('#metric-power-card')) $('#metric-power-card').onclick=()=>location.hash='rooms';
   if($('#metric-pcs-card')) $('#metric-pcs-card').onclick=()=>location.hash='rooms';
   if($('#metric-alerts-card')) $('#metric-alerts-card').onclick=()=>{ filter='attention'; location.hash='rooms'; };
-  if($('#metric-saving-card')) $('#metric-saving-card').onclick=()=>location.hash='analytics';
+  if($('#metric-saving-card')) $('#metric-saving-card').onclick=()=>location.hash='ai-module';
+
+  // Встроенный ИИ-модуль и калькулятор экономии
+  if(route==='ai-module') bindAiModule();
+
+  // Интерактивные кнопки переключения этажей
+  document.querySelectorAll('[data-floor-pill]').forEach(btn=>{
+    btn.onclick=()=>{ floor=btn.dataset.floorPill; render(); };
+  });
 
   // Интерактивный аватар с буквой «Л» и профиль оператора
   if($('#user-profile-trigger')) $('#user-profile-trigger').onclick=()=>openUserProfileModal();
@@ -2100,12 +2627,33 @@ function buildRoomQuickBarHtml(r){
   `;
 }
 
+function buildRoomPcControlBarHtml(r){
+  const n = r.computers.filter(Boolean).length;
+  const dis = !r.online ? 'disabled' : '';
+  return `
+    <div class="room3d-pc-stepper">
+      <label>${icon('pc')} ПК в 3D-модели:</label>
+      <button type="button" class="pc-step-btn" id="pc-dec-btn" ${dis || n<=0 ? 'disabled' : ''} title="Выключить 1 ПК">−</button>
+      <span class="pc-count-pill" id="pc-count-pill">${r.online ? `${n} / ${r.total} ПК` : 'OFFLINE'}</span>
+      <button type="button" class="pc-step-btn" id="pc-inc-btn" ${dis || n>=r.total ? 'disabled' : ''} title="Включить 1 ПК">+</button>
+      <input type="range" class="pc-range-slider" id="pc-count-slider" min="0" max="${r.total}" value="${n}" ${dis} aria-label="Точное число включённых ПК в 3D-модели">
+    </div>
+    <div class="room-floor-editor">
+      <span>Этаж кабинета:</span>
+      <select id="room-floor-select" aria-label="Изменить этаж кабинета">
+        ${[1,2,3,4].map(fn=>`<option value="${fn}" ${Number(r.floor)===fn?'selected':''}>${fn} этаж</option>`).join('')}
+      </select>
+    </div>
+  `;
+}
+
 function openRoom(id,refresh=false){
   const r=state.rooms.find(x=>x.id===id);
   if(!r)return;
   if(!refresh)lastFocus=document.activeElement;
   selectedRoom=id;
   const xai=M.explainRoom(r,state.settings);
+  const bCode = buildingLetterRu(r.building || 'A');
   const drawerEl = $('#drawer');
   drawerEl.classList.add('drawer--room');
 
@@ -2117,7 +2665,7 @@ function openRoom(id,refresh=false){
     drawerEl.innerHTML = `
       <div class="drawer-header">
         <div>
-          <span class="eyebrow" id="drawer-room-eyebrow">${r.floor} ЭТАЖ · КОРПУС А · ${xai.stateClass}</span>
+          <span class="eyebrow" id="drawer-room-eyebrow">${r.floor} ЭТАЖ · КОРПУС ${esc(bCode)} · ${xai.stateClass}</span>
           <h2 id="drawer-title">Кабинет ${r.id}</h2>
           <p>${esc(r.name)}</p>
         </div>
@@ -2127,7 +2675,7 @@ function openRoom(id,refresh=false){
         <section class="room3d-card" aria-label="Интерактивная 3D-модель кабинета с датчиками">
           <div class="room3d-stage">
             <div class="room3d-top-bar">
-              <span class="room3d-title-pill">${icon('cube')}3D-модель каб. ${r.id} · вращайте мышкой / пальцем</span>
+              <span class="room3d-title-pill">${icon('cube')}3D каб. ${r.id} · клик по ПК = вкл/выкл</span>
               <div class="room3d-legend">
                 <span><i class="room3d-dot ok"></i>Норма</span>
                 <span><i class="room3d-dot bad"></i>Нарушение</span>
@@ -2136,6 +2684,7 @@ function openRoom(id,refresh=false){
             </div>
             <div class="room3d-canvas-host" id="room-3d-host"></div>
           </div>
+          <div class="room3d-pc-bar" id="room-pc-control-bar">${buildRoomPcControlBarHtml(r)}</div>
           <div class="room3d-actions" id="room-quick-bar">${buildRoomQuickBarHtml(r)}</div>
         </section>
         <div id="room-details-slot">${buildRoomDetailsHtml(r)}</div>
@@ -2143,7 +2692,9 @@ function openRoom(id,refresh=false){
     `;
   } else {
     const eb = drawerEl.querySelector('#drawer-room-eyebrow');
-    if (eb) eb.textContent = `${r.floor} ЭТАЖ · КОРПУС А · ${xai.stateClass}`;
+    if (eb) eb.textContent = `${r.floor} ЭТАЖ · КОРПУС ${bCode} · ${xai.stateClass}`;
+    const pcb = drawerEl.querySelector('#room-pc-control-bar');
+    if (pcb) pcb.innerHTML = buildRoomPcControlBarHtml(r);
     const qb = drawerEl.querySelector('#room-quick-bar');
     if (qb) qb.innerHTML = buildRoomQuickBarHtml(r);
     const ds = drawerEl.querySelector('#room-details-slot');
@@ -2153,12 +2704,51 @@ function openRoom(id,refresh=false){
   drawerEl.hidden=false;$('#drawer-backdrop').hidden=false;document.body.style.overflow='hidden';
   $('#close-drawer').onclick=closeRoom;
 
+  const setExactPcCount = (targetCnt) => {
+    if (!r.online) return;
+    const clamped = Math.max(0, Math.min(r.total, Number(targetCnt) || 0));
+    r.computers = Array.from({ length: r.total }, (_, idx) => idx < clamped);
+    r.recStatus = (clamped === 0 && !r.light && !r.windows && !r.occupied) ? 'completed' : 'new';
+    mutated(r, `В 3D-модели установлено активных ПК: ${clamped} из ${r.total}`);
+  };
+
   if (window.Classroom3D) {
+    const on3dPcClick = (pcIdx) => {
+      if (!r.online) { toast('Нет связи с ESP32 — сначала восстановите связь'); return; }
+      if (pcIdx < 0 || pcIdx >= r.computers.length) return;
+      r.computers[pcIdx] = !r.computers[pcIdx];
+      r.recStatus = 'new';
+      mutated(r, `3D-клик: ПК ${pcIdx + 1} ${r.computers[pcIdx] ? 'включён' : 'выключен'}`);
+    };
     if (!isSameMounted) {
-      window.Classroom3D.mount('#room-3d-host', r, state.settings);
+      window.Classroom3D.mount('#room-3d-host', r, state.settings, on3dPcClick);
     } else {
       window.Classroom3D.update(r, state.settings);
     }
+  }
+
+  // Точный выбор количества ПК в 3D-модели и смена этажа кабинета
+  if ($('#pc-dec-btn')) $('#pc-dec-btn').onclick = () => setExactPcCount(r.computers.filter(Boolean).length - 1);
+  if ($('#pc-inc-btn')) $('#pc-inc-btn').onclick = () => setExactPcCount(r.computers.filter(Boolean).length + 1);
+  if ($('#pc-count-slider')) {
+    $('#pc-count-slider').oninput = (e) => {
+      const v = Number(e.target.value);
+      if ($('#pc-count-pill')) $('#pc-count-pill').textContent = `${v} / ${r.total} ПК`;
+      if (window.Classroom3D && r.online) {
+        const previewRoom = { ...r, computers: Array.from({ length: r.total }, (_, idx) => idx < v) };
+        window.Classroom3D.update(previewRoom, state.settings);
+      }
+    };
+    $('#pc-count-slider').onchange = (e) => setExactPcCount(Number(e.target.value));
+  }
+  if ($('#room-floor-select')) {
+    $('#room-floor-select').onchange = (e) => {
+      const nf = Number(e.target.value);
+      if (!nf || nf === Number(r.floor)) return;
+      r.floor = nf;
+      mutated(r, `Этаж кабинета ${r.id} изменён на ${nf} этаж`);
+      toast(`Кабинет ${r.id} перенесён на ${nf} этаж`);
+    };
   }
 
   // Обработчики крупных кнопок управления в 1 клик под 3D-сценой
@@ -2343,13 +2933,85 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Активная кнопка переключения корпусов в сайдбаре
+const bSwitchBtn = $('#building-switcher-btn');
+const bDropdown = $('#building-dropdown');
+if (bSwitchBtn && bDropdown) {
+  bSwitchBtn.onclick = (e) => {
+    e.stopPropagation();
+    const opening = bDropdown.hidden;
+    bDropdown.hidden = !opening;
+    bSwitchBtn.setAttribute('aria-expanded', String(opening));
+  };
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#building-switcher-wrap') && !bDropdown.hidden) {
+      bDropdown.hidden = true;
+      bSwitchBtn.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+// Экран авторизации (пароль обязателен даже для лаборанта!)
+function initAuthGate() {
+  const gate = $('#auth-gate');
+  if (!gate) return;
+  fillIcons();
+  if (state.authenticated) {
+    gate.hidden = true;
+    return;
+  }
+  gate.hidden = false;
+  let chosenRole = 'laborant';
+  const roleTitleMap = {
+    laborant: 'Лаборант (Криштиано Роналдо)',
+    energomanager: 'Главный энергетик',
+    sysadmin: 'Системный администратор'
+  };
+  gate.querySelectorAll('[data-auth-role]').forEach(card => {
+    card.onclick = () => {
+      chosenRole = card.dataset.authRole;
+      gate.querySelectorAll('[data-auth-role]').forEach(c => c.classList.toggle('active', c === card));
+      if ($('#auth-selected-role-name')) $('#auth-selected-role-name').textContent = roleTitleMap[chosenRole] || chosenRole;
+      if ($('#auth-gate-msg')) { $('#auth-gate-msg').textContent = 'Введите пароль для выбранной роли.'; $('#auth-gate-msg').className = 'auth-msg'; }
+      if ($('#auth-gate-pwd')) { $('#auth-gate-pwd').value = ''; $('#auth-gate-pwd').focus(); }
+    };
+  });
+  const form = $('#auth-gate-form');
+  if (form) {
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const pwd = ($('#auth-gate-pwd')?.value || '').trim();
+      const ok = await verifyRolePasswordSha256(chosenRole, pwd);
+      if (ok) {
+        state.roleCode = chosenRole;
+        state.authenticated = true;
+        state.roleToken = chosenRole === 'sysadmin' ? 'demo-role-sysadmin' : (chosenRole === 'energomanager' ? 'demo-role-energomanager' : 'demo-role-laborant');
+        sessionStorage.setItem('ec_role', chosenRole);
+        sessionStorage.setItem('ec_authed', '1');
+        gate.hidden = true;
+        applyRoleUi();
+        render();
+        toast(`Добро пожаловать! Роль: ${roleTitleMap[chosenRole]}`);
+      } else {
+        const msgEl = $('#auth-gate-msg');
+        if (msgEl) {
+          msgEl.textContent = 'Неверный пароль доступа. Проверьте пароль выбранной роли.';
+          msgEl.className = 'auth-msg err';
+        }
+      }
+    };
+  }
+}
+
 initSupabase();
 updateSupabaseBadge('connecting');
+initAuthGate();
 render();
 syncFromSupabase(false).then(ok=>{
   if(!ok) return;
+  updateBuildingSwitcherUi();
   if(route==='settings') refreshSettingsControllersList();
-  else if(route!=='database' && route!=='telegram') render();
+  else if(route!=='database' && route!=='telegram' && route!=='ai-module') render();
   if(selectedRoom && !$('#drawer').hidden) openRoom(selectedRoom, true);
 });
 setInterval(timerTick, 1000);

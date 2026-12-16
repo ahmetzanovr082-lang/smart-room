@@ -286,6 +286,18 @@ class TestTelegramBotAndGeminiBridge(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(BackendUnavailableError):
             await dead_client.get_state()
 
+    async def test_06_off_topic_code_request_refused(self) -> None:
+        """Строгий доменный фильтр: сторонний запрос написать Python-код для Telegram-бота отклоняется без вызова Gemini."""
+        bridge = GeminiESBridge(es_client=self.es_client, settings=self.bot_settings)
+        bridge._genai_client.aio.interactions.create = AsyncMock(
+            side_effect=AssertionError("Gemini API не должен вызываться для стороннего запроса!")
+        )
+        reply = await bridge.process_user_message(
+            "Скинь мне код, как писать правильно Python-скрипт для телеграм-бота"
+        )
+        self.assertIn("не входит в мои задачи", reply)
+        self.assertIn("ЭнергоКампус", reply)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

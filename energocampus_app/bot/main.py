@@ -7,7 +7,7 @@ import asyncio
 import html
 import logging
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
@@ -267,9 +267,45 @@ def format_room_card(room: Dict[str, Any], recs: List[Dict[str, Any]]) -> str:
 def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBridge) -> Router:
     router = Router()
 
+    WEB_APP_URL = "https://ahmetzanovr082-lang.github.io/smart-room/energocampus_app/"
+    BOT_PASSWORDS = {
+        "lab2026": "Лаборант · Криштиано Роналдо",
+        "energo2026": "Главный энергетик",
+        "admin2026": "Системный администратор",
+    }
+    authorized_users: Dict[int, str] = {}
+
+    def _is_authed(user_id: Optional[int]) -> bool:
+        return bool(user_id and user_id in authorized_users)
+
+    async def _require_auth_message(message: Message) -> bool:
+        uid = message.from_user.id if message.from_user else None
+        if _is_authed(uid):
+            return True
+        txt = (message.text or "").strip()
+        if txt in BOT_PASSWORDS:
+            role_title = BOT_PASSWORDS[txt]
+            if uid:
+                authorized_users[uid] = role_title
+            await message.answer(
+                f"🔓 <b>Доступ разрешён!</b>\n"
+                f"Активная роль: <b>{html.escape(role_title)}</b>\n"
+                f"🌐 Веб-панель 3D: {WEB_APP_URL}\n\n"
+                f"Выберите раздел в меню ниже или задайте вопрос по энергомониторингу 👇",
+                reply_markup=build_main_reply_keyboard(),
+            )
+            return False
+        await message.answer(
+            "🔒 <b>Вход в ИИС «ЭнергоКампус» защищён паролем (включая роль лаборанта).</b>\n\n"
+            "Отправьте пароль вашей роли в этот чат, чтобы открыть управление аудиториями и ИИ-модулем.\n"
+            f"🌐 Перейти на веб-сайт по ссылке: {WEB_APP_URL}"
+        )
+        return False
+
     @router.message(CommandStart())
     @router.message(Command("help"))
     async def cmd_start_or_help(message: Message) -> None:
+        uid = message.from_user.id if message.from_user else None
         health_line = "🔌 Облачная БД: проверка..."
         try:
             h = await es_client.get_health()
@@ -282,22 +318,32 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
         except BackendUnavailableError:
             health_line = f"🔴 <b>Облачная БД Supabase недоступна</b> (адрес <code>{html.escape(es_client.base_url)}</code>)"
 
+        if not _is_authed(uid):
+            await message.answer(
+                "👋 <b>Добро пожаловать в Telegram-контур ИИС «ЭнергоКампус»!</b>\n\n"
+                f"{health_line}\n"
+                f"🌐 Веб-приложение 3D: {WEB_APP_URL}\n\n"
+                "🔒 <b>Авторизация:</b> введите пароль доступа (требуется для всех ролей, включая лаборанта — <i>Криштиано Роналдо</i>).\n"
+                "После входа откроются обзор кампуса, кабинеты, тревоги, симулятор и специализированный ИИ-модуль."
+            )
+            return
+
+        role_title = authorized_users.get(uid, "Лаборант · Криштиано Роналдо")
         text = (
-            "👋 <b>Добро пожаловать в Telegram-контур ИИС «ЭнергоКампус»!</b>\n\n"
+            "👋 <b>ИИС «ЭнергоКампус» — Telegram-контур активен!</b>\n"
+            f"👤 Роль: <b>{html.escape(role_title)}</b>\n\n"
             "Бот работает в единой связке с веб-панелью, облачной БД Supabase (PostgreSQL 16, 14 таблиц) "
-            "и гибридным ИИ-модулем <code>EnergoAIEngine</code> + <b>Google Gemini API</b>.\n\n"
-            f"{health_line}\n\n"
-            "<b>Возможности бота (Лабораторная работа № 4):</b>\n"
-            "1️⃣ <b>Дублирование ЭС:</b> мониторинг 6 аудиторий, объяснения XAI, подтверждение рекомендаций и симулятор датчиков.\n"
-            "2️⃣ <b>NL-to-ES (Естественный язык → JSON ЭС):</b> опишите ситуацию в любом кабинете обычными словами — "
-            "Gemini переведёт текст в JSON-контракт и выполнит расчёт в <code>EnergoAIEngine</code>.\n"
-            "3️⃣ <b>ИИ-аналитика (Q&A):</b> задавайте любые вопросы по состоянию кампуса и энергосбережению.\n\n"
-            "Выберите раздел на клавиатуре ниже или просто напишите свой вопрос в чат 👇"
+            "и гибридным ИИ-модулем <code>EnergoAIEngine</code> + <b>Google Gemini API</b> (со строгим доменным фильтром).\n\n"
+            f"{health_line}\n"
+            f"🌐 Веб-сайт: {WEB_APP_URL}\n\n"
+            "Выберите раздел на клавиатуре ниже или задайте вопрос по энергомониторингу 👇"
         )
         await message.answer(text, reply_markup=build_main_reply_keyboard())
 
     @router.message(F.text == BTN_OVERVIEW)
     async def handle_overview(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
         try:
             state_data = await es_client.get_state()
             await message.answer(format_campus_overview(state_data), reply_markup=build_main_reply_keyboard())
@@ -306,6 +352,8 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
 
     @router.message(F.text == BTN_ROOMS)
     async def handle_rooms_menu(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
         try:
             state_data = await es_client.get_state()
             rooms = state_data.get("rooms", [])
@@ -387,6 +435,8 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
 
     @router.message(F.text == BTN_ALERTS)
     async def handle_alerts_and_recommendations(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
         try:
             state_data = await es_client.get_state()
             recs = state_data.get("recommendations", [])
@@ -468,6 +518,8 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
 
     @router.message(F.text == BTN_SIMULATOR)
     async def handle_simulator_menu(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
         await message.answer(
             "🎛 <b>Виртуальный симулятор датчиков «ЭнергоКампус»</b>\n\n"
             "Выберите сценарий ниже, чтобы мгновенно изменить показания контроллеров в облачной БД Supabase "
@@ -506,6 +558,8 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
 
     @router.message(F.text == BTN_AI_EXAMPLES)
     async def handle_ai_examples(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
         text = (
             "🤖 <b>Демонстрация Google Gemini API (NL-to-ES + AI Q&A)</b>\n\n"
             "Вы можете написать <b>любой текст своими словами</b> прямо в чат, "
@@ -533,10 +587,12 @@ def create_bot_router(es_client: EnergoCampusESClient, gemini_bridge: GeminiESBr
 
     @router.message(F.text)
     async def handle_free_text_ai(message: Message) -> None:
+        if not await _require_auth_message(message):
+            return
         user_text = (message.text or "").strip()
         if not user_text:
             return
-        wait_msg = await message.answer("⏳ <i>Анализирую запрос через Gemini API и сверяю с экспертной системой...</i>")
+        wait_msg = await message.answer("⏳ <i>Анализирую запрос через ИИ-модуль и сверяю с экспертной системой...</i>")
         reply_html = await gemini_bridge.process_user_message(user_text)
         await wait_msg.edit_text(reply_html)
 

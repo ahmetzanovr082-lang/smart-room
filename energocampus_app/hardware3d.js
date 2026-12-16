@@ -204,6 +204,9 @@
     let resizeObs = null;
     let currentRoomId = null;
     let currentTotalPcs = 0;
+    let onTogglePcCb = null;
+    const raycaster = typeof window.THREE !== 'undefined' ? new THREE.Raycaster() : null;
+    const pointerNdc = typeof window.THREE !== 'undefined' ? new THREE.Vector2() : null;
 
     const camCur = Object.assign({}, DEFAULT_CAM);
     const camTgt = Object.assign({}, DEFAULT_CAM);
@@ -267,20 +270,20 @@
       const total = Math.max(4, Number(room.total || 12));
       const W = 8.4, D = 7.0, H = 2.95;
 
-      const floorMat = new THREE.MeshStandardMaterial({ color: 0xdad5c7, roughness: 0.82 });
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0xe1ece1, roughness: 0.85 });
-      const trimMat = new THREE.MeshStandardMaterial({ color: 0xaec4b0, roughness: 0.65 });
-      const deskWood = new THREE.MeshStandardMaterial({ color: 0xd8ceb8, roughness: 0.7 });
-      const legMetal = new THREE.MeshStandardMaterial({ color: 0x6b7872, roughness: 0.45, metalness: 0.5 });
-      const caseDark = new THREE.MeshStandardMaterial({ color: 0x222a27, roughness: 0.55 });
-      const pvcWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 });
+      const floorMat = new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.72, metalness: 0.18 });
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e2d48, roughness: 0.78, metalness: 0.12 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.45, metalness: 0.35 });
+      const deskWood = new THREE.MeshStandardMaterial({ color: 0x2a3954, roughness: 0.62, metalness: 0.2 });
+      const legMetal = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.65 });
+      const caseDark = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.48, metalness: 0.25 });
+      const pvcWhite = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.35 });
 
-      // 1. Пол и аккуратная сетка плитки
+      // 1. Пол и неоновая сетка цифрового двойника
       const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.14, D), floorMat);
       floor.position.set(0, -0.07, 0);
       grp.add(floor);
 
-      const grid = new THREE.GridHelper(W - 0.2, 14, 0xd2d8ce, 0xdfe3da);
+      const grid = new THREE.GridHelper(W - 0.2, 14, 0x22d3ee, 0x1e3a5f);
       grid.position.set(0, 0.005, 0);
       grid.scale.set(1, 1, D / (W - 0.2));
       grp.add(grid);
@@ -486,6 +489,7 @@
       const xPositions = [-2.55, -0.88, 0.88, 2.55];
 
       const pcMaterials = [];
+      const pcHitTargets = [];
       for (let i = 0; i < total; i++) {
         const rIdx = Math.floor(i / cols);
         const cIdx = i % cols;
@@ -499,6 +503,7 @@
         // Столешница и опоры
         const top = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.06, 0.66), deskWood);
         top.position.set(0, 0.72, 0);
+        top.userData.pcIndex = i;
         ws.add(top);
         [-0.58, 0.58].forEach((lx) => {
           const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.58), legMetal);
@@ -514,29 +519,31 @@
         backRest.position.set(0, 0.65, 0.62);
         ws.add(backRest);
 
-        // Монитор + экран (индивидуальный светящийся материал для каждого ПК!)
+        // Монитор + экран (индивидуальный светящийся и кликабельный объект для каждого ПК!)
         const stand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.08), caseDark);
         stand.position.set(-0.08, 0.84, -0.12);
         ws.add(stand);
 
         const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.42, 0.045), caseDark);
         bezel.position.set(-0.08, 1.04, -0.12);
+        bezel.userData.pcIndex = i;
         ws.add(bezel);
 
         const screenMat = new THREE.MeshStandardMaterial({
-          color: 0x1c2521,
+          color: 0x0f172a,
           emissive: 0x000000,
           emissiveIntensity: 0.0,
-          roughness: 0.28
+          roughness: 0.24
         });
-        // Экран обращён к студенту (+Z), но виден и с изометрической камеры; дублируем тонкую подсветку с обеих сторон рамки
-        const screenFront = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.36, 0.052), screenMat);
+        const screenFront = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.36, 0.055), screenMat);
         screenFront.position.set(-0.08, 1.04, -0.12);
+        screenFront.userData.pcIndex = i;
         ws.add(screenFront);
 
         // Системный блок с индикатором питания
         const tower = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.4, 0.42), caseDark);
         tower.position.set(0.42, 0.95, -0.04);
+        tower.userData.pcIndex = i;
         ws.add(tower);
 
         const ledMat = new THREE.MeshStandardMaterial({
@@ -548,6 +555,7 @@
         pwrDot.position.set(0.42, 1.06, 0.18);
         ws.add(pwrDot);
 
+        pcHitTargets.push(screenFront, bezel, tower, top);
         pcMaterials.push({ screenMat, ledMat });
       }
 
@@ -579,7 +587,8 @@
         lightLabel,
         pcsBeacon,
         pcsLabel,
-        pcMaterials
+        pcMaterials,
+        pcHitTargets
       };
     }
 
@@ -629,20 +638,20 @@
           pm.ledMat.color.setHex(0x475569);
           pm.ledMat.emissiveIntensity = 0;
         } else if (occupied) {
-          pm.screenMat.color.setHex(0x34d399);
-          pm.screenMat.emissive.setHex(0x10b981);
-          pm.screenMat.emissiveIntensity = 0.85;
-          pm.ledMat.color.setHex(0x22c55e);
-          pm.ledMat.emissive.setHex(0x22c55e);
-          pm.ledMat.emissiveIntensity = 1.1;
+          pm.screenMat.color.setHex(0x22d3ee);
+          pm.screenMat.emissive.setHex(0x06b6d4);
+          pm.screenMat.emissiveIntensity = 1.0;
+          pm.ledMat.color.setHex(0x34d399);
+          pm.ledMat.emissive.setHex(0x34d399);
+          pm.ledMat.emissiveIntensity = 1.25;
         } else {
-          // Забытый ПК в пустом кабинете — яркая янтарно-красная подсветка нарушения!
-          pm.screenMat.color.setHex(0xfb923c);
-          pm.screenMat.emissive.setHex(0xea580c);
-          pm.screenMat.emissiveIntensity = 1.05;
-          pm.ledMat.color.setHex(0xef4444);
-          pm.ledMat.emissive.setHex(0xef4444);
-          pm.ledMat.emissiveIntensity = 1.2;
+          // Забытый ПК в пустом кабинете — яркая кораллово-оранжевая подсветка нарушения!
+          pm.screenMat.color.setHex(0xfb7185);
+          pm.screenMat.emissive.setHex(0xf43f5e);
+          pm.screenMat.emissiveIntensity = 1.15;
+          pm.ledMat.color.setHex(0xf43f5e);
+          pm.ledMat.emissive.setHex(0xf43f5e);
+          pm.ledMat.emissiveIntensity = 1.3;
         }
       });
 
@@ -791,9 +800,10 @@
       currentRoomId = null;
     }
 
-    function mount(selector, room, settings) {
+    function mount(selector, room, settings, onTogglePc) {
       const target = typeof selector === 'string' ? document.querySelector(selector) : selector;
       if (!target || !room) return;
+      if (typeof onTogglePc === 'function') onTogglePcCb = onTogglePc;
 
       // Если этот же кабинет уже смонтирован в этом контейнере — просто плавно обновляем состояние!
       if (hostEl === target && hostEl.isConnected && scene && refs && currentRoomId === String(room.id) && currentTotalPcs === Number(room.total)) {
@@ -850,6 +860,28 @@
         if (!hostEl.dataset.orbitBound) {
           hostEl.dataset.orbitBound = '1';
           bindOrbitControls(hostEl, camTgt, 6.5, 17.5, (d) => { dragging = d; });
+
+          // Прямой клик мышкой по любому 3D-компьютеру включает/выключает его!
+          let downPos = null;
+          hostEl.addEventListener('pointerdown', (e) => {
+            downPos = { x: e.clientX, y: e.clientY };
+          });
+          hostEl.addEventListener('pointerup', (e) => {
+            if (!downPos || !raycaster || !pointerNdc || !camera || !refs || !refs.pcHitTargets) return;
+            const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+            downPos = null;
+            if (moved > 6) return; // это было вращение камеры, а не клик по ПК
+            const rect = hostEl.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointerNdc, camera);
+            const hits = raycaster.intersectObjects(refs.pcHitTargets, false);
+            if (hits.length && hits[0].object && hits[0].object.userData.pcIndex !== undefined) {
+              const pcIdx = Number(hits[0].object.userData.pcIndex);
+              if (typeof onTogglePcCb === 'function') onTogglePcCb(pcIdx);
+            }
+          });
         }
 
         if (typeof ResizeObserver !== 'undefined') {
