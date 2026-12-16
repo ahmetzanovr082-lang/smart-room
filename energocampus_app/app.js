@@ -717,7 +717,7 @@ function isAdminUser(){
   return state.roleCode==='sysadmin';
 }
 const ROLE_INFO={
-  laborant:{title:'Лаборант · Криштиано Роналдо',short:'Криштиано Роналдо',label:'Оператор ИИС',letter:'Л'},
+  laborant:{title:'Лаборант',short:'Лаборант',label:'Оператор ИИС',letter:'Л'},
   energomanager:{title:'Главный энергетик',short:'Энергетик',label:'Тарифы и БД',letter:'Э'},
   sysadmin:{title:'Системный администратор',short:'Администратор',label:'Полный доступ',letter:'А'}
 };
@@ -739,7 +739,7 @@ if(!state.events.length)state.events=[
   {at:Date.now()-15*60000,room:'201',text:'Кабинет отмечен как занятый (штатное занятие)',type:'info'}
 ];
 let route='overview',filter='all',floor='all',query='',period='day',analyticsRoom='all',selectedRoom=null,lastFocus=null;
-const routeNames={overview:'Обзор кампуса',rooms:'Кабинеты',analytics:'Аналитика','ai-module':'ИИ-модуль и расчёт экономии',events:'Журнал событий',database:'База данных (14 таблиц)',telegram:'Telegram-бот ИИС',settings:'Настройки и датчики',about:'О проекте'};
+const routeNames={overview:'Обзор кампуса',rooms:'Кабинеты',analytics:'Аналитика','ai-module':'ИИ-модуль и расчёт экономии',events:'Журнал событий',database:'База данных (14 таблиц)',telegram:'Telegram-бот ИИС',settings:'Настройки и датчики',about:'О программе'};
 const statusLabels={new:'Новая рекомендация',accepted:'Принята в работу',completed:'Выполнена (подтверждено)',rejected:'Отклонена лаборантом'};
 
 function save(){}
@@ -1812,7 +1812,7 @@ function openUserProfileModal(pendingRole=null) {
   lastFocus = document.activeElement;
   const roleCode = isAdminUser() ? 'sysadmin' : (isPrivilegedUser() ? 'energomanager' : 'laborant');
   const roleNamesMap = {
-    laborant: { title: 'Лаборант · Криштиано Роналдо', label: 'Лаборант (дежурный оператор кампуса · Криштиано Роналдо)', letter: 'Л', account: 'lab_ronaldo' },
+    laborant: { title: 'Лаборант', label: 'Лаборант (дежурный оператор кампуса)', letter: 'Л', account: 'lab_operator' },
     energomanager: { title: 'Главный энергетик', label: 'Энергетик (управление тарифами, уставками и БД)', letter: 'Э', account: 'energy_chief' },
     sysadmin: { title: 'Системный администратор', label: 'Администратор ИИС (полный доступ и адаптация ИИ)', letter: 'А', account: 'sys_admin' }
   };
@@ -1855,7 +1855,7 @@ function openUserProfileModal(pendingRole=null) {
       <div class="role-switcher">
         <h4>Демонстрационное переключение роли доступа (RBAC):</h4>
         <div class="role-buttons">
-          <button class="role-btn ${roleCode==='laborant'?'active':''}" data-switch-role="laborant">Лаборант · Криштиано Роналдо (Л) 🔒</button>
+          <button class="role-btn ${roleCode==='laborant'?'active':''}" data-switch-role="laborant">Лаборант (Л) 🔒</button>
           <button class="role-btn ${roleCode==='energomanager'?'active':''}" data-switch-role="energomanager">Энергетик (Э) 🔒</button>
           <button class="role-btn ${roleCode==='sysadmin'?'active':''}" data-switch-role="sysadmin">Администратор (А) 🔒</button>
         </div>
@@ -2711,6 +2711,33 @@ function aiModuleView() {
     </section>`;
 }
 
+function bindLiveCalculator() {
+  const cPcs = $('#calc-pcs'), cHrs = $('#calc-hrs'), cLight = $('#calc-light');
+  if (!cPcs || !cHrs || !cLight) return;
+  const updateCalc = () => {
+    const pcs = Number(cPcs.value || 0);
+    const hrs = Number(cHrs.value || 1);
+    const lOn = cLight.checked;
+    const pcKw = (pcs * Number(state.settings.pcWatts || 150)) / 1000;
+    const lKw = lOn ? Number(state.settings.lightWatts || 120) / 1000 : 0;
+    const kw = pcKw + lKw;
+    const kwh = kw * hrs;
+    const tariff = Number(state.settings.tariffKzt || 32.5);
+    const kzt = kwh * tariff;
+    const pcPct = kw > 0 ? Math.round((pcKw / kw) * 100) : 0;
+    const lPct = kw > 0 ? (100 - pcPct) : 0;
+    if ($('#calc-pcs-lbl')) $('#calc-pcs-lbl').textContent = `${pcs} шт.`;
+    if ($('#calc-hrs-lbl')) $('#calc-hrs-lbl').textContent = `${hrs} ч`;
+    if ($('#calc-result-banner')) {
+      $('#calc-result-banner').innerHTML = `<strong>${num(kwh, 2)} кВт·ч · ${num(kzt, 0)} ₸</strong><span>Мощность потерь ${num(kw, 2)} кВт за ${hrs} ч при действующем тарифе ${num(tariff, 2)} ₸/кВт·ч (XAI: ПК ${pcPct}% · Свет ${lPct}%)</span>`;
+    }
+  };
+  cPcs.oninput = updateCalc;
+  cHrs.oninput = updateCalc;
+  cLight.onchange = updateCalc;
+  updateCalc();
+}
+
 function bindAiModule() {
   const form = $('#ai-chat-form');
   const inp = $('#ai-chat-input');
@@ -2805,34 +2832,225 @@ function bindAiModule() {
     btn.onclick = () => sendPrompt(btn.dataset.aiPrompt);
   });
 
-  // Интерактивный калькулятор экономии
-  const cPcs = $('#calc-pcs'), cHrs = $('#calc-hrs'), cLight = $('#calc-light');
-  const updateCalc = () => {
-    if (!cPcs || !cHrs || !cLight) return;
-    const pcs = Number(cPcs.value || 0);
-    const hrs = Number(cHrs.value || 1);
-    const lOn = cLight.checked;
-    const pcKw = (pcs * Number(state.settings.pcWatts || 150)) / 1000;
-    const lKw = lOn ? Number(state.settings.lightWatts || 120) / 1000 : 0;
-    const kw = pcKw + lKw;
-    const kwh = kw * hrs;
-    const tariff = Number(state.settings.tariffKzt || 32.5);
-    const kzt = kwh * tariff;
-    const pcPct = kw > 0 ? Math.round((pcKw / kw) * 100) : 0;
-    const lPct = kw > 0 ? (100 - pcPct) : 0;
-    if ($('#calc-pcs-lbl')) $('#calc-pcs-lbl').textContent = `${pcs} шт.`;
-    if ($('#calc-hrs-lbl')) $('#calc-hrs-lbl').textContent = `${hrs} ч`;
-    if ($('#calc-result-banner')) {
-      $('#calc-result-banner').innerHTML = `<strong>${num(kwh, 2)} кВт·ч · ${num(kzt, 0)} ₸</strong><span>Мощность потерь ${num(kw, 2)} кВт за ${hrs} ч при тарифе ${num(tariff, 2)} ₸ (XAI: ПК ${pcPct}% · Свет ${lPct}%)</span>`;
-    }
-  };
-  if (cPcs) cPcs.oninput = updateCalc;
-  if (cHrs) cHrs.oninput = updateCalc;
-  if (cLight) cLight.onchange = updateCalc;
-  updateCalc();
+  bindLiveCalculator();
 }
 
-function about(){return heading('Энергия, которую можно сохранить','Дипломный проект интеллектуальной системы мониторинга компьютерных классов.')+`<section class="about-hero"><div><span class="eyebrow">ЭНЕРГОКАМПУС · МОДУЛИ 1–5</span><h2>Умный кабинет начинается<br>с понятных данных и объяснимого ИИ.</h2><p>Лаборант видит включённые компьютеры, освещение, открытые окна, температуру и декомпозицию причин XAI по всем корпусам и этажам. Система поддерживает принятие решений человеком и оценивает потенциал экономии в кВт·ч и тенге.</p><span class="badge badge-green">Гибридный прототип ИИС (${esc(state.modelInfo.version_tag)})</span></div><div class="about-mark">${icon('leaf')}</div></section><section class="panel architecture"><div class="panel-heading"><h2>Многоуровневый контур управления ИИС</h2></div><div class="architecture-flow">${[['temp','1. Сбор данных','Телеметрия ПК · свет · климат'],['chip','2. Анализ ИИ и XAI','Гибридная модель Rules + GBR'],['wifi','3. Решение и контроль','Рекомендация лаборанту (GW-4)'],['grid','4. Коррекция модели','Адаптация Update(Model_t, Data)']].map(([i,t,d],n)=>`<div><span class="architecture-icon">${icon(i)}</span><strong>${t}</strong><p>${d}</p>${n<3?`<span class="flow-arrow">${icon('arrow')}</span>`:''}</div>`).join('')}</div></section><div class="about-columns"><section class="panel about-text"><h2>Что реализовано в ИИС «ЭнергоКампус»</h2><ul><li>Интеграция веб-приложения и Telegram-бота с единой облачной БД Supabase (PostgreSQL 16, 14 таблиц)</li><li>Мультикорпусный мониторинг (корпуса А, Б, В) с интерактивным переключением и редактированием этажей</li><li>Интерактивные 3D-кабинеты (прямой клик по 3D-компьютерам + точный счётчик ПК) и 3D-стенд 5 датчиков</li><li>Встроенный ИИ-модуль (Rules + GBR v1.2 + XAI) с доменным фильтром и прозрачной методикой расчёта экономии</li><li>Ролевой доступ RBAC с паролем SHA-256 для всех 3 ролей (Лаборант, Энергетик, Администратор)</li></ul></section><section class="panel about-text"><h2>Ограничения и честная маркировка данных</h2><p>В демонстрационном контуре используются явно маркированные синтетические временные ряды. Физические датчики и силовые реле к учебным аудиториям не подключены.</p><p>Система реализует концепцию поддержки принятия решений (Decision Support System): отключение оборудования (шаг BP-11) выполняется только после подтверждения лаборантом. При потере связи (S0_OFFLINE) расчёт экономии блокируется.</p></section></div><div class="note">${icon('info')}Веб-приложение на GitHub Pages и Telegram-бот работают с единой облачной БД Supabase (PostgreSQL 16, 14 таблиц в 3НФ).</div>`;}
+function about() {
+  const s = state.settings;
+  const tariff = Number(s.tariffKzt || 32.5);
+  const pcW = Number(s.pcWatts || 150);
+  const lightW = Number(s.lightWatts || 120);
+  const roomsList = activeRooms();
+  const sum = M.summary(roomsList, s);
+  const allSum = M.summary(state.rooms, s);
+  const bName = getActiveBuildingObj().name;
+
+  // Динамический расчёт 3 годовых сценариев корпуса (6 каб., 72 ПК, 250 уч. дней) по действующему тарифу
+  const capex = 104000;
+  const opex = 9000;
+  const scenarios = [
+    { name: 'Консервативный', hours: '1,5 ч/сут', share: '60 %', kwh: 1147.5 },
+    { name: 'Базовый (диплом)', hours: '3,0 ч/сут', share: '60 %', kwh: 2295.0, main: true },
+    { name: 'Оптимистичный', hours: '4,0 ч/сут', share: '75 %', kwh: 3825.0 }
+  ].map(sc => {
+    const gross = sc.kwh * tariff;
+    const net = gross - opex;
+    const payback = net > 0 ? (capex / net) : null;
+    return { ...sc, gross, net, payback };
+  });
+
+  const all4hKzt = allSum.idle * 4 * tariff;
+  const allMonthKzt = all4hKzt * 22;
+
+  return heading(
+    'О программе «ЭнергоКампус»',
+    'Назначение системы, пошаговые формулы расчёта экономии, действующие тарифы, сценарии окупаемости и паспорт датчиков.',
+    `<a class="hw-btn hw-btn-outline" href="#settings">${icon('sliders')}Тарифы и настройки</a><a class="hw-btn hw-btn-primary" href="#ai-module">${icon('chip')}Открыть ИИ-модуль</a>`
+  )
+  + `<section class="about-hero">
+      <div>
+        <span class="eyebrow">ДИПЛОМНЫЙ ПРОЕКТ · СКУ ИМ. М. КОЗЫБАЕВА · 6B06106</span>
+        <h2>Интеллектуальная система мониторинга и оценки экономии электроэнергии</h2>
+        <p>«ЭнергоКампус» отслеживает нагрузку компьютерных классов, освещение, температуру, окна и двери в 3 корпусах (А, Б, В), визуализирует каждый кабинет в 3D и с помощью гибридного ИИ (Rules + GradientBoostingRegressor v1.2 + XAI) рассчитывает реальный потенциал экономии в кВт·ч и тенге по действующему тарифу.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <span class="badge badge-green">Модель: ${esc(state.modelInfo.version_tag)} (R² = 0,9580)</span>
+          <span class="badge badge-blue">Действующий тариф: ${num(tariff, 2)} ₸/кВт·ч</span>
+          <span class="badge badge-amber">Supabase PostgreSQL 16 · 14 таблиц</span>
+        </div>
+      </div>
+      <div class="about-mark">${icon('leaf')}</div>
+    </section>`
+
+  + `<div class="ai-module-top" style="margin-top:18px">
+      <section class="panel ai-calc-panel" aria-label="Пошаговые формулы расчёта экономии">
+        <div>
+          <span class="eyebrow">ПРОЗРАЧНАЯ МЕТОДИКА · ФОРМУЛЫ ИИС</span>
+          <h2>Как происходит расчёт экономии на сайте</h2>
+          <p class="small-text" style="margin-top:4px">Каждый тенге экономии вычисляется по открытой формуле и автоматически пересчитывается при изменении тарифа в настройках:</p>
+        </div>
+
+        <div class="formula-step">
+          <span class="formula-step-num">ШАГ 1 · ТЕКУЩАЯ МОЩНОСТЬ</span>
+          <strong>Суммирование активной нагрузки аудитории</strong>
+          <div class="formula-math">P_факт = (N_ПК · ${pcW} Вт + L_свет · ${lightW} Вт) / 1000  [кВт]</div>
+          <p>Датчик тока SCT-013 считает включённые ПК, реле + BH1750 — состояние освещения. Сейчас по объекту «${esc(bName)}»: <strong>${num(sum.kw, 2)} кВт</strong> (по всем 3 корпусам: <strong>${num(allSum.kw, 2)} кВт</strong>).</p>
+        </div>
+
+        <div class="formula-step">
+          <span class="formula-step-num">ШАГ 2 · ГИБРИДНЫЙ ИИ (RULES + GBR V1.2)</span>
+          <strong>Классификация S0–S3 и прогноз базовой нормы f_ML(X)</strong>
+          <div class="formula-math">ΔP = max(0, P_факт − f_ML(X))  |  При S0_OFFLINE → ΔP = 0 (NFR-2)</div>
+          <p>Если занятие не идёт (<code>occupied = 0</code>), норма <code>f_ML = 0,00 кВт</code>, и вся забытая техника попадает в потери (<code>S3_EXCESS</code>). Точность ансамбля GBR: <strong>MAE = 0,0413 кВт</strong>, <strong>RMSE = 0,1030 кВт</strong>, <strong>R² = 0,9580</strong> (против Ridge R² = 0,9300).</p>
+        </div>
+
+        <div class="formula-step">
+          <span class="formula-step-num">ШАГ 3 · ЭНЕРГИЯ (КВТ·Ч) И ДЕНЬГИ (₸)</span>
+          <strong>Перевод избыточной мощности в экономию за горизонт t</strong>
+          <div class="formula-math">ΔW(t) = ΔP · t  [кВт·ч]   |   ΔC(t) = ΔW(t) · ${num(tariff, 2)} ₸</div>
+          <p>По объекту «${esc(bName)}» устранение холостого хода даёт <strong>${num(sum.idle, 2)} кВт·ч/ч</strong> → <strong>${num(sum.idle * 4, 2)} кВт·ч (${num(sum.idle * 4 * tariff, 0)} ₸)</strong> за 4 часа. По всем 3 корпусам: <strong>${num(all4hKzt, 0)} ₸</strong> за 4 ч и <strong>≈ ${num(allMonthKzt, 0)} ₸</strong> за месяц (22 уч. дня).</p>
+        </div>
+
+        <div class="calc-sliders" id="ai-live-calc">
+          <label>Забыто ПК: <strong id="calc-pcs-lbl">4 шт.</strong><input type="range" id="calc-pcs" min="0" max="16" value="4"></label>
+          <label>Простой (часов): <strong id="calc-hrs-lbl">4 ч</strong><input type="range" id="calc-hrs" min="1" max="12" value="4"></label>
+          <label class="calc-check"><input type="checkbox" id="calc-light" checked><span>Включён свет (${lightW} Вт)</span></label>
+          <div class="calc-result-banner" id="calc-result-banner"></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Тарифы и расчётные параметры" style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel-heading" style="margin-bottom:0">
+          <div>
+            <span class="eyebrow">ТАРИФЫ И УСТАВКИ · SUPABASE LIVE</span>
+            <h2>Действующие тарифы и расчётные нормы</h2>
+            <p>Используются во всех графиках, 3D-кабинетах, ИИ-модуле и Telegram-боте</p>
+          </div>
+          <span class="badge badge-green">${num(tariff, 2)} ₸/кВт·ч</span>
+        </div>
+
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Параметр расчёта</th>
+                <th>Значение</th>
+                <th>Источник / пояснение</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Тариф электроэнергии</strong></td>
+                <td><strong style="color:var(--cyan)">${num(tariff, 2)} ₸/кВт·ч</strong></td>
+                <td>Из таблицы <code>system_settings_tariffs</code> (условный тариф для юрлиц; редактируется Энергетиком/Админом)</td>
+              </tr>
+              <tr>
+                <td>Мощность 1 рабочего места (ПК)</td>
+                <td><strong>${pcW} Вт</strong> (0,15 кВт)</td>
+                <td>Принята по паспорту прототипа (системный блок + монитор, датчик SCT-013)</td>
+              </tr>
+              <tr>
+                <td>Мощность линии освещения класса</td>
+                <td><strong>${lightW} Вт</strong> (0,12 кВт)</td>
+                <td>Светодиодные светильники аудитории (реле + люксметр BH1750)</td>
+              </tr>
+              <tr>
+                <td>Температурная норма</td>
+                <td><strong>${s.minTemp}–${s.maxTemp} °C</strong></td>
+                <td>Санитарный коридор контроля теплопотерь (датчик DS18B20 + герконы MC-38)</td>
+              </tr>
+              <tr>
+                <td>Горизонт расчёта</td>
+                <td><strong>4 ч / 22 дн. / 250 дн.</strong></td>
+                <td>4 ч — типовой простой после пар; 22 уч. дня/мес; 250 уч. дней/год</td>
+              </tr>
+              <tr>
+                <td>Бюджет пилота (6 кабинетов)</td>
+                <td><strong>104 000 ₸</strong> + 9 000 ₸/год</td>
+                <td>6 узлов ESP32 + датчики (~17 300 ₸/каб.) + обслуживание 9 000 ₸/год</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div>
+          <span class="eyebrow">СЦЕНАРИИ ГОДОВОЙ ЭКОНОМИИ (6 КАБ., 72 ПК, 250 ДН.)</span>
+          <div class="table-scroll" style="margin-top:8px">
+            <table>
+              <thead>
+                <tr>
+                  <th>Сценарий</th>
+                  <th>Простой / доля</th>
+                  <th>Энергия / год</th>
+                  <th>Экономия / год</th>
+                  <th>Чистый эффект</th>
+                  <th>Окупаемость</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${scenarios.map(sc => `
+                  <tr ${sc.main ? 'style="background:rgba(139,92,246,0.12)"' : ''}>
+                    <td><strong>${sc.name}</strong></td>
+                    <td>${sc.hours} · ${sc.share}</td>
+                    <td>${num(sc.kwh, 1)} кВт·ч</td>
+                    <td><strong style="color:var(--emerald)">${num(sc.gross, 0)} ₸</strong></td>
+                    <td>${num(sc.net, 0)} ₸</td>
+                    <td><strong>${sc.payback ? num(sc.payback, 1) + ' г.' : '—'}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+          <p class="small-text" style="margin-top:8px">При изменении тарифа в разделе «Датчики 3D / Настройки» все суммы в тенге и срок окупаемости в этой таблице пересчитываются автоматически.</p>
+        </div>
+      </section>
+    </div>`
+
+  + `<section class="panel architecture" style="margin-top:18px">
+      <div class="panel-heading"><h2>Многоуровневый контур управления ИИС</h2></div>
+      <div class="architecture-flow">
+        ${[['temp','1. Сбор данных','ESP32 каждые 5 с · ПК, свет, климат, окна'],['chip','2. Анализ ИИ и XAI','Гибридная модель Rules + GBR v1.2'],['wifi','3. Решение и контроль','Рекомендация лаборанту (шаг BP-11)'],['grid','4. Учёт и адаптация','Журнал Supabase + Telegram + адаптация ИИ']].map(([i,t,d],n)=>`<div><span class="architecture-icon">${icon(i)}</span><strong>${t}</strong><p>${d}</p>${n<3?`<span class="flow-arrow">${icon('arrow')}</span>`:''}</div>`).join('')}
+      </div>
+    </section>`
+
+  + `<section class="panel" style="margin-top:18px">
+      <div class="panel-heading">
+        <div>
+          <h2>Аппаратный узел и 5 датчиков аудитории</h2>
+          <p>Из чего складываются показания телеметрии в каждом кабинете</p>
+        </div>
+        <a class="hw-btn hw-btn-outline small" href="#settings">${icon('cube')}Покрутить в 3D</a>
+      </div>
+      <div class="sensor-passport-grid">
+        ${SENSOR_PASSPORTS.map(sp => `
+          <article class="sensor-passport-card">
+            <span class="badge badge-blue" style="margin-bottom:8px">${esc(sp.factor)}</span>
+            <h3>${esc(sp.name)}</h3>
+            <p class="small-text" style="margin:4px 0 8px"><strong>Интерфейс:</strong> ${esc(sp.proto)} · <strong>БД:</strong> <code>${esc(sp.db)}</code></p>
+            <p>${esc(sp.desc)}</p>
+            <p class="small-text" style="margin-top:8px;color:var(--emerald)">${esc(sp.impact)}</p>
+          </article>
+        `).join('')}
+      </div>
+    </section>`
+
+  + `<div class="about-columns" style="margin-top:18px">
+      <section class="panel about-text">
+        <h2>Что реализовано в ИИС «ЭнергоКампус»</h2>
+        <ul>
+          <li>Единая облачная БД <strong>Supabase (PostgreSQL 16, 14 таблиц в 3НФ)</strong> для веб-приложения и Telegram-бота <code>@energocampus_sku_bot</code></li>
+          <li>Мультикорпусный мониторинг (корпуса А, Б, В), переключение и смена этажей, конструктор новых кабинетов <strong>«+ Кабинет»</strong></li>
+          <li>Интерактивные <strong>3D-кабинеты</strong> (клик по каждому 3D-компьютеру + точный счётчик ПК) и <strong>3D-стенд 5 датчиков</strong></li>
+          <li>Встроенный <strong>ИИ-модуль</strong> (Google Gemini API с памятью диалога + Rules/GBR v1.2/XAI + жёсткий доменный фильтр)</li>
+          <li>Ролевой доступ <strong>RBAC</strong> с проверкой SHA-256 для всех 3 ролей: Лаборант, Энергетик и Администратор</li>
+        </ul>
+      </section>
+      <section class="panel about-text">
+        <h2>Ограничения и честная маркировка данных</h2>
+        <p>В демонстрационном прототипе используются явно маркированные <strong>синтетические временные ряды</strong>: физические датчики и силовые реле к учебным аудиториям вуза не подключены, экономический эффект оценивается расчётом и сценариями.</p>
+        <p>Система реализует концепцию поддержки принятия решений (Decision Support System): отключение оборудования (шаг <code>BP-11</code>) подтверждается человеком. При потере связи с контроллером (<code>S0_OFFLINE</code>) мощность скрывается, а экономия принудительно обнуляется (<code>0 ₸</code>, требование <code>NFR-2</code>).</p>
+      </section>
+    </div>`;
+}
 function render(){
   route=location.hash.slice(1)||'overview';
   if(!routeNames[route])route='overview';
@@ -2891,6 +3109,7 @@ function bindMain(){
 
   // Встроенный ИИ-модуль и калькулятор экономии
   if(route==='ai-module') bindAiModule();
+  if(route==='about') bindLiveCalculator();
 
   // Интерактивные кнопки переключения этажей
   document.querySelectorAll('[data-floor-pill]').forEach(btn=>{
@@ -3833,7 +4052,7 @@ function initAuthGate() {
   gate.hidden = false;
   let chosenRole = 'laborant';
   const roleTitleMap = {
-    laborant: 'Лаборант (Криштиано Роналдо)',
+    laborant: 'Лаборант',
     energomanager: 'Главный энергетик',
     sysadmin: 'Системный администратор'
   };

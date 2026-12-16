@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=15">
+  <link rel="stylesheet" href="./styles.css?v=16">
 </head>
 <body class="theme-cosmic">
   <!-- Космическое звёздное поле на фоне (как в Hearth & Watt) -->
@@ -39,7 +39,7 @@
           <span class="auth-role-avatar">Л</span>
           <div>
             <strong>Лаборант</strong>
-            <small>Криштиано Роналдо · Оператор</small>
+            <small>Оператор аудиторий</small>
           </div>
           <span class="auth-lock-tag">Пароль</span>
         </button>
@@ -62,7 +62,7 @@
       </div>
 
       <form class="auth-form" id="auth-gate-form">
-        <label for="auth-gate-pwd">Пароль: <strong id="auth-selected-role-name">Лаборант (Криштиано Роналдо)</strong></label>
+        <label for="auth-gate-pwd">Пароль: <strong id="auth-selected-role-name">Лаборант</strong></label>
         <div class="auth-input-row">
           <input type="password" id="auth-gate-pwd" placeholder="Введите пароль..." autocomplete="current-password" required>
           <button type="submit" class="hw-btn hw-btn-primary">Войти</button>
@@ -114,7 +114,7 @@
         </button>
         <button type="button" class="hw-user-chip" id="user-profile-trigger" title="Профиль, смена роли и выход">
           <span class="hw-avatar" id="topbar-avatar">Л</span>
-          <span class="hw-user-label" id="user-display-name">Криштиано Роналдо</span>
+          <span class="hw-user-label" id="user-display-name">Лаборант</span>
         </button>
       </div>
     </div>
@@ -130,6 +130,7 @@
         <a href="#events" data-nav="events"><span data-icon="events"></span>Журнал</a>
         <a href="#database" data-nav="database" id="nav-item-database" style="display:none"><span data-icon="database"></span>БД <b>14</b></a>
         <a href="#telegram" data-nav="telegram"><span data-icon="telegram"></span>Telegram</a>
+        <a href="#about" data-nav="about"><span data-icon="info"></span>О программе</a>
       </nav>
     </div>
   </header>
@@ -147,8 +148,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="./model.js?v=15"></script>
-  <script src="./hardware3d.js?v=15"></script>
-  <script src="./app.js?v=15"></script>
+  <script src="./model.js?v=16"></script>
+  <script src="./hardware3d.js?v=16"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>
