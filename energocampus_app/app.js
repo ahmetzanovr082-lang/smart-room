@@ -27,7 +27,14 @@ const CTRL_MAP = {
   '204': { id: 3, mac: '30:AE:A4:01:20:04', ip: '192.168.10.204' },
   '301': { id: 4, mac: '30:AE:A4:01:30:01', ip: '192.168.10.301' },
   '302': { id: 5, mac: '30:AE:A4:01:30:02', ip: '192.168.10.302' },
-  '305': { id: 6, mac: '30:AE:A4:01:30:05', ip: '192.168.10.305' }
+  '305': { id: 6, mac: '30:AE:A4:01:30:05', ip: '192.168.10.305' },
+  'Б-101': { id: 7, mac: '30:AE:A4:02:10:01', ip: '192.168.20.101' },
+  'Б-203': { id: 8, mac: '30:AE:A4:02:20:03', ip: '192.168.20.203' },
+  'Б-206': { id: 9, mac: '30:AE:A4:02:20:06', ip: '192.168.20.206' },
+  'Б-304': { id: 10, mac: '30:AE:A4:02:30:04', ip: '192.168.20.304' },
+  'В-105': { id: 11, mac: '30:AE:A4:03:10:05', ip: '192.168.30.105' },
+  'В-208': { id: 12, mac: '30:AE:A4:03:20:08', ip: '192.168.30.208' },
+  'В-310': { id: 13, mac: '30:AE:A4:03:30:10', ip: '192.168.30.310' }
 };
 
 function initSupabase() {
@@ -563,9 +570,10 @@ async function syncFromSupabase(autoSeedIfEmpty = false) {
         recComment: activeRec && activeRec.operator_comment ? activeRec.operator_comment : ''
       };
     });
-    const customRooms = loadCustomRooms();
-    const extraRooms = state.rooms.filter(r => !r.custom && r.building && r.building !== 'A');
-    state.rooms = [...supabaseRooms, ...(extraRooms.length ? extraRooms : loadExtraBuildingsRooms()), ...customRooms];
+    const sbIds = new Set(supabaseRooms.map(r => r.id));
+    const customRooms = loadCustomRooms().filter(r => !sbIds.has(r.id));
+    const extraMissing = loadExtraBuildingsRooms().filter(r => !sbIds.has(r.id));
+    state.rooms = [...supabaseRooms, ...extraMissing, ...customRooms];
 
     if (dbEvents) {
       state.events = dbEvents.map(e => ({
@@ -763,9 +771,9 @@ async function syncWithBackend(){
 }
 
 async function pushRoomTelemetry(r, noteText){
-  // Для пользовательских и доп. корпусов сохраняем локально в браузере
-  if (r.custom || (r.building && r.building !== 'A')) {
-    saveExtraBuildingsRooms();
+  // Для пользовательских кабинетов без контроллера в БД сохраняем локально в браузере
+  if (r.custom && !CTRL_MAP[r.id]) {
+    saveCustomRooms();
     return true;
   }
   if(!sbClient)initSupabase();
